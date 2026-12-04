@@ -169,6 +169,30 @@ describe('persistent icon cache', () => {
     loadIcons().pruneIcons(['a'])
     expect(Object.keys(JSON.parse(fs.readFileSync(process.env.ICON_CACHE_FILE, 'utf8')))).toEqual(['a'])
   })
+
+  it('refreshAllIcons reloads stored icons on startup and keeps them for offline apps', async () => {
+    fs.writeFileSync(process.env.ICON_CACHE_FILE, JSON.stringify({
+      app: { url: 'http://app.local/', dataUri: 'data:image/png;base64,AA' },
+      down: { url: 'http://down.local/', dataUri: 'data:image/png;base64,BB' },
+    }))
+    global.fetch = jest.fn(async (url) => {
+      if (url.startsWith('http://down.local/')) throw new Error('ECONNREFUSED')
+      return new Response(url.endsWith('/favicon.ico') ? PNG : '<html></html>', {
+        status: 200,
+        headers: { 'content-type': url.endsWith('/favicon.ico') ? 'image/png' : 'text/html' },
+      })
+    })
+    const icons = loadIcons()
+    const items = [
+      { id: 'app', url: 'http://app.local/' },
+      { id: 'down', url: 'http://down.local/' },
+      { id: 'emoji', url: 'http://app.local/', icon_emoji: '🚀' },
+    ]
+    expect(await icons.refreshAllIcons(items, 1000)).toEqual({ total: 2, found: 2 })
+    const stored = JSON.parse(fs.readFileSync(process.env.ICON_CACHE_FILE, 'utf8'))
+    expect(stored.app.dataUri).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    expect(stored.down.dataUri).toBe('data:image/png;base64,BB')
+  })
 })
 
 describe('health_check fallback', () => {

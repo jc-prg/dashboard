@@ -14,6 +14,7 @@ const itemsRouter = require('./routes/items')
 const actionsRouter = require('./routes/actions')
 const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
+const { refreshAllIcons, pruneIcons } = require('./icons')
 
 maybeResetPassword()
 
@@ -112,6 +113,17 @@ app.post('/api/healthcheck/run', async (req, res) => {
 
 startHealthCheckScheduler(CHECK_INTERVAL_SECONDS * 1000, REQUEST_TIMEOUT_MS)
 startWarningScheduler()
+
+// Reload all app icons once per start so changed icons show up without waiting for the cache TTL
+try {
+  const items = loadConfig()
+  pruneIcons(items.map(i => i.id))
+  refreshAllIcons(items, REQUEST_TIMEOUT_MS)
+    .then(({ total, found }) => console.log(`[icons] Reloaded ${found}/${total} app icons`))
+    .catch(err => console.error('[icons] Startup reload failed:', err.message))
+} catch (err) {
+  console.error('[icons] Startup reload failed:', err.message)
+}
 
 app.listen(PORT, () => {
   console.log(`Dashboard backend listening on port ${PORT}`)

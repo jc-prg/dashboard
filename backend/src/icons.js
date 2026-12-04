@@ -275,6 +275,14 @@ async function getIcon(item, timeoutMs) {
   return storedIcon(item) || refresh
 }
 
+// Reload the icons of all items once (e.g. on startup), ignoring the in-memory cache.
+// Stored icons stay in place for items whose app is currently unreachable.
+async function refreshAllIcons(items, timeoutMs) {
+  const targets = items.filter(item => !item.icon_emoji && item.url && iconSources(item).length > 0)
+  const results = await Promise.all(targets.map(item => refreshIcon(item, timeoutMs).catch(() => null)))
+  return { total: targets.length, found: results.filter(Boolean).length }
+}
+
 // Drop stored icons of items that no longer exist
 function pruneIcons(itemIds) {
   const keep = new Set(itemIds)
@@ -284,4 +292,4 @@ function pruneIcons(itemIds) {
   saveLastKnown()
 }
 
-module.exports = { getIcon, pruneIcons, findIconLinks, sniffImageType, imageQuality, discoverIcon }
+module.exports = { getIcon, pruneIcons, refreshAllIcons, findIconLinks, sniffImageType, imageQuality, discoverIcon }
