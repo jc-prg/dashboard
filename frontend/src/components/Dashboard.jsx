@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useItems } from '../hooks/useItems'
 import { useConnectionStatus } from '../hooks/useConnectionStatus'
 import { useSettings } from '../hooks/useSettings'
@@ -26,6 +26,12 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   const [showLog, setShowLog] = useState(false)
   // a deep link (#security/alert/<id>, e.g. from a mail) survives login and 2FA: the hash stays in the url
   const [showSecurity, setShowSecurity] = useState(() => parseSecurityHash(window.location.hash) !== null)
+  // links like #security/alert/<id> (e.g. the security warning of an item) open the Security view
+  useEffect(() => {
+    const onHash = () => { if (parseSecurityHash(window.location.hash)) setShowSecurity(true) }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
   const [showCompose, setShowCompose] = useState(false)
   const [importError, setImportError] = useState(null)
   const importInputRef = useRef(null)

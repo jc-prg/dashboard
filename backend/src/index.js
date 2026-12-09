@@ -17,6 +17,7 @@ const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
 const { refreshAllIcons, pruneIcons } = require('./icons')
 const { secEventOnce, secHttpLogger, seclogStatus } = require('./seclog')
+const { startSecurityAlertPoller } = require('./securityAlerts')
 
 maybeResetPassword()
 
@@ -131,6 +132,7 @@ app.post('/api/healthcheck/run', async (req, res) => {
 
 startHealthCheckScheduler(CHECK_INTERVAL_SECONDS * 1000, REQUEST_TIMEOUT_MS)
 startWarningScheduler()
+startSecurityAlertPoller()      // open security alerts -> warnings on items with security_sources
 
 // Reload all app icons once per start so changed icons show up without waiting for the cache TTL
 try {

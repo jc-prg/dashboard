@@ -19,9 +19,14 @@ export function WarningList({ warnings, className = '' }) {
   return (
     <ul className={`flex flex-col gap-1 ${className}`}>
       {warnings.map(w => (
-        <li key={`${w.type}:${w.mount}`} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded px-2 py-1">
+        <li key={`${w.type}:${w.mount || w.path || w.alert_id || ''}`} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded px-2 py-1">
           <WarningBadge warnings={[w]} size={12} />
-          <span>{w.message}</span>
+          {w.alert_id
+            ? (
+              // security alert: opens its detail report in the Security view
+              <a href={`#security/alert/${w.alert_id}`} onClick={e => e.stopPropagation()} className="hover:underline">{w.message}</a>
+            )
+            : <span>{w.message}</span>}
         </li>
       ))}
     </ul>

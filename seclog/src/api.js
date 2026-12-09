@@ -141,7 +141,34 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
     const rows = db.prepare(`SELECT * FROM alerts ${status === 'all' ? '' : 'WHERE status = ?'}
       ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, ${sevOrder} DESC, last_ts DESC LIMIT ?`)
       .all(...(status === 'all' ? [] : [status]), limit)
-    res.json({ available: true, alerts: rows.map(parseAlert), mail: mailState() })
+    const alerts = rows.map(parseAlert)
+    if (req.query.sources) for (const a of alerts) a.sources = alertSources(a)
+    res.json({ available: true, alerts, mail: mailState() })
+  })
+
+  // Sources of an alert = apps and vhosts of its events (the dashboard maps alerts to items by them).
+  // Alerts about a source itself (source-silent) name it in the group key.
+  const sourceRule = id => (rulesStore.rules?.detect || []).some(r => r.id === id && r.type === 'absence')
+  function alertSources(alert) {
+    const ids = alert.event_ids.slice(0, 50)
+    const out = new Set()
+    if (ids.length) {
+      for (const r of db.prepare(`SELECT DISTINCT app, vhost FROM events WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids)) {
+        if (r.app && r.app !== 'seclog') out.add(r.app)
+        if (r.vhost) out.add(r.vhost)
+      }
+    }
+    if (sourceRule(alert.rule_id)) out.add(alert.group_key)
+    return [...out].sort()
+  }
+
+  // known source names for the item form: apps and vhosts of the last 30 days
+  app.get('/source-names', (req, res) => {
+    const from = new Date(now() - RANGES['30d']).toISOString()
+    const apps = db.prepare("SELECT DISTINCT app FROM events WHERE ts >= ? AND app IS NOT NULL AND app != 'seclog' ORDER BY app").all(from).map(r => r.app)
+    const vhosts = db.prepare(`SELECT vhost FROM (SELECT vhost, sum(requests) AS n FROM stats_hourly WHERE hour >= ? AND vhost IS NOT NULL AND vhost != ''
+      GROUP BY vhost) ORDER BY n DESC LIMIT 100`).all(from.slice(0, 13) + ':00:00Z').map(r => r.vhost)
+    res.json({ available: true, apps, vhosts })
   })
 
   app.get('/alerts/:id', (req, res) => {

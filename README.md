@@ -61,6 +61,8 @@ items:
     description: REST API on the Home Pi
     url: https://api.rpi-home.local
     health_check: https://api.rpi-home.local/health
+    security_sources: [my-api, api.rpi-home.local]   # optional — open security alerts of these
+                                                     # seclog sources (app or domain) warn on the item
     management:
       type: ssh-compose
       server_id: rpi-home        # resolves SSH credentials from this server item
@@ -199,6 +201,13 @@ recipient can only be changed in `.env`. Failed mails are retried after 5, 15 an
 | `SEC_QUIET_HOURS`              | –                | e.g. `22:00-07:00`, only `critical` at once           |
 | `SEC_ALERT_COOLDOWN_MIN`       | `60`             | Same rule + group at most once per cooldown          |
 | `SEC_ALERT_MAX_PER_HOUR`       | `10`             | Storm protection                                     |
+
+**Security warnings on items:** an item can name seclog sources (`security_sources`, in the item form
+under "Security log sources", with suggestions): app names like `nextcloud-home`, `host`, `sshd`, `sudo`,
+`firewall` or domains like `todo.example.com`. Open alerts whose events come from such a source are shown
+as a warning on the item, like storage warnings; the warning links to the alert. Only alerts from
+`SECLOG_ITEM_MIN_SEVERITY` (default `medium`) on – `scan-burst` (`low`) would otherwise warn on every
+domain. Use domains rather than `proxy`, which would match every proxy alert.
 
 Without the directory variables, `config/seclog-dev/*` is used (local testing, gitignored). The host side
 (proxy JSON log, fail2ban, journal export, FW-WATCH, status timer) is set up by `host/debian/install.sh` in

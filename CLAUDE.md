@@ -68,6 +68,10 @@ quiet hours, retries 5/15/60 min, daily digest; `mail_state` per alert). Mail te
 which sees just severity/rule_id/summary/count/period/id – never title, ips, users or paths. Settings:
 `alertSettings.js` (defaults from `SEC_*` env, overrides in the `settings` table; recipient only via env).
 `mailer.js` is a copy of `backend/src/mailer.js` (also used by the 2FA mail) – keep both in sync.
+Items may name seclog sources (`security_sources`: app names or vhosts); `backend/src/securityAlerts.js`
+polls `GET /alerts?status=open&sources=1` every minute (seclog adds the apps/vhosts of each alert's events,
+plus the group key for absence rules) and `routes/items.js` appends matching alerts (≥ `SECLOG_ITEM_MIN_SEVERITY`)
+to the item's `warnings` with `type: 'security'` and `alert_id` (the warning links to `#security/alert/<id>`).
 The backend writes its own SecEvents with `backend/src/seclog.js` (copy of the module in concept 07, keep in
 sync): failed Basic-auth logins (`middleware/auth.js`, same wrong credentials per ip once per 10 min because
 the frontend polls `/api/auth/check`), `auth.2fa_failed` / `auth.success` (`routes/auth.js`), rate limits

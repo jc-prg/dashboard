@@ -8,6 +8,7 @@ const { addItem, updateItem, deleteItem, readItems, importConfig } = require('..
 const { append } = require('../auditLog')
 const { fetchServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, refreshDetails, DEFAULT_CHECK_INTERVAL_S } = require('../serverDetails')
 const { getIcon, reloadIcon, previewIcon, pruneIcons } = require('../icons')
+const { getSecurityWarnings } = require('../securityAlerts')
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -67,13 +68,14 @@ function toResponse(item) {
     // Short fingerprint of the uploaded icon, so the client refetches icons when it changes
     iconImageId: item.icon_image ? crypto.createHash('sha1').update(item.icon_image).digest('hex').slice(0, 12) : '',
     tags: item.tags || [],
+    securitySources: item.security_sources || [],
     actions: item.actions,
     managementInfo: managementInfo(item.management),
     status,
     statusCode: s.statusCode,
     latencyMs: s.latencyMs,
     checkedAt: s.checkedAt,
-    warnings: getWarnings(item),
+    warnings: [...getWarnings(item), ...getSecurityWarnings(item)],
   }
 }
 

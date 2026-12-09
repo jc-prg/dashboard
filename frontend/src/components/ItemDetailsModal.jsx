@@ -82,6 +82,7 @@ export default function ItemDetailsModal({ item, token, onAction, onEdit, onClos
             </div>
           )}
           {item.healthCheck && <Row label="Health check" value={item.healthCheck} />}
+          {item.securitySources?.length > 0 && <Row label="Security sources" value={item.securitySources.join(', ')} />}
           {item.tags?.length > 0 && (
             <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700 gap-4">
               <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">Tags</span>

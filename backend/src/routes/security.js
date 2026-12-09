@@ -24,6 +24,7 @@ const ROUTES = [
   ['get', '/settings'],
   ['put', '/settings'],
   ['post', '/test-alert'],
+  ['get', '/source-names'],
 ]
 
 // GETs answer 200 {available:false} while seclog is down: the Security view polls them, and every

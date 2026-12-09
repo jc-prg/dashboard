@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { EmojiMenu } from './EmojiPicker'
+import { securityGet } from '../hooks/useSecurity'
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -55,6 +56,43 @@ async function imageFileToDataUri(file) {
   return result
 }
 
+const splitList = v => String(v || '').split(',').map(t => t.trim()).filter(Boolean)
+
+// Security log sources of an item: comma separated app names / domains, plus clickable suggestions
+// of the sources seclog knows (apps and domains of the last 30 days)
+export function SecuritySourcesField({ token, value, onChange, error, inputClassName }) {
+  const [known, setKnown] = useState(null)
+  useEffect(() => {
+    if (!token) return undefined
+    let active = true
+    securityGet(token, '/source-names')
+      .then(d => active && setKnown(d.available === false ? null : d))
+      .catch(() => {})
+    return () => { active = false }
+  }, [token])
+  const chosen = splitList(value).map(v => v.toLowerCase())
+  const add = name => onChange([...splitList(value), name].join(', '))
+  const suggestions = known ? [...known.apps, ...known.vhosts].filter(n => !chosen.includes(n.toLowerCase())) : []
+  return (
+    <>
+      <input className={inputClassName} value={value} onChange={e => onChange(e.target.value)}
+        aria-label="Security log sources" placeholder="e.g. nextcloud-home, todo.example.com" />
+      {error && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{error}</p>}
+      <p className="text-xs text-gray-400 mt-1">Open security alerts of these sources (app or domain) are shown as a warning on the item.</p>
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-1">
+          {suggestions.slice(0, 30).map(n => (
+            <button key={n} type="button" onClick={() => add(n)}
+              className="text-xs px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
+              + {n}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 function slugify(name) {
   return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
@@ -62,7 +100,7 @@ function slugify(name) {
 function emptyForm() {
   return {
     name: '', id: '', category: 'project', description: '',
-    url: '', healthCheck: '', tags: '',
+    url: '', healthCheck: '', tags: '', securitySources: '',
     iconType: 'favicon', iconEmoji: '', iconImage: null, iconInvertDark: false,
     mgmtType: 'none',
     mgmtOs: 'linux',
@@ -86,6 +124,7 @@ function itemToForm(item) {
     url: item.url || '',
     healthCheck: item.healthCheck || '',
     tags: (item.tags || []).join(', '),
+    securitySources: (item.securitySources || []).join(', '),
     iconType: item.iconEmoji ? 'emoji' : item.iconImageId ? 'upload' : 'favicon',
     iconEmoji: item.iconEmoji || '',
     iconImage: null, // newly chosen image; null keeps the saved one
@@ -123,6 +162,7 @@ function formToBody(form, isEdit, savedImage) {
   if (form.iconType === 'upload') body.icon_image = form.iconImage || savedImage
   if (form.iconType !== 'emoji' && form.iconInvertDark) body.icon_invert_dark = true
   body.tags = form.tags.split(',').map(t => t.trim()).filter(Boolean)
+  body.security_sources = splitList(form.securitySources)
 
   if (form.mgmtType !== 'none') {
     if (form.mgmtType === 'ssh-compose') {
@@ -758,6 +798,11 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               />
             </Field>
           )}
+
+          <Field label="Security log sources">
+            <SecuritySourcesField token={token} value={form.securitySources} onChange={v => set('securitySources', v)}
+              error={err('securitySources') || serverErrors.security_sources} inputClassName={inputClass(err('securitySources') || serverErrors.security_sources)} />
+          </Field>
 
           <Field label="Description">
             <textarea

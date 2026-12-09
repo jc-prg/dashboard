@@ -41,6 +41,15 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 describe('seclog API', () => {
+  it('alerts?sources=1 lists apps and vhosts of the alert events; /source-names lists known ones', async () => {
+    const r = await request(app).get('/alerts?sources=1').set(auth).expect(200)
+    expect(r.body.alerts[0].sources).toEqual(['todo'])
+    expect((await request(app).get('/alerts').set(auth)).body.alerts[0].sources).toBeUndefined()
+    db.prepare("INSERT INTO stats_hourly VALUES (?, 'todo.example.com', 5, 0, 0, 1)").run(new Date(NOW).toISOString().slice(0, 13) + ':00:00Z')
+    const n = await request(app).get('/source-names').set(auth).expect(200)
+    expect(n.body).toEqual({ available: true, apps: ['proxy', 'todo'], vhosts: ['todo.example.com'] })
+  })
+
   it('filters app and event by prefix, case-insensitive', async () => {
     const events = async q => (await request(app).get(`/events?${q}`).set(auth).expect(200)).body.events.map(e => `${e.app}/${e.event}`)
     expect(new Set(await events('event=auth'))).toEqual(new Set(['todo/auth.failed']))

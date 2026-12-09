@@ -39,6 +39,7 @@ services:
       - SMTP_FROM=${SMTP_FROM:-}
       # Security logging: internal API of the seclog container (forwarded as /api/security/*)
       - SECLOG_URL=http://seclog:3002
+      - SECLOG_ITEM_MIN_SEVERITY=${SECLOG_ITEM_MIN_SEVERITY:-medium}
       - SECLOG_API_TOKEN=${SECLOG_API_TOKEN:-}
     networks:
       - dashboard

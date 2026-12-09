@@ -8,6 +8,9 @@ const SECRETS_PREFIX = '/app/config/secrets/'
 
 const ALLOWED_CATEGORIES = ['project', 'server', 'tool']
 const ALLOWED_MANAGEMENT_TYPES = ['ssh-server', 'ssh-compose']
+// seclog source names: an app ("nextcloud-home") or a vhost ("todo.example.com")
+const SECURITY_SOURCE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/
+const MAX_SECURITY_SOURCES = 20
 
 // A single emoji: pictographs, flags, keycaps, ZWJ sequences, variation selectors, tag sequences
 const EMOJI_RE = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])[\p{Emoji}\p{Emoji_Component}\u200d\ufe0f\u{e0020}-\u{e007f}]+$/u
@@ -130,6 +133,14 @@ function validate(data) {
     errors.icon_image = `must be a PNG, JPEG, GIF, WebP, SVG or ICO image of at most ${MAX_ICON_IMAGE_BYTES / 1024} KB`
   }
 
+  if (data.security_sources != null) {
+    const list = data.security_sources
+    if (!Array.isArray(list) || list.length > MAX_SECURITY_SOURCES ||
+        !list.every(v => typeof v === 'string' && SECURITY_SOURCE_RE.test(v.trim()))) {
+      errors.security_sources = `up to ${MAX_SECURITY_SOURCES} app names or domains (letters, numbers, . _ -)`
+    }
+  }
+
   const mgmt = data.management
   if (mgmt) {
     if (!ALLOWED_MANAGEMENT_TYPES.includes(mgmt.type)) {
@@ -193,6 +204,9 @@ function buildItem(data, id) {
 
   const tags = (data.tags || []).map(t => String(t).trim()).filter(Boolean)
   if (tags.length) item.tags = tags
+
+  const sources = [...new Set((data.security_sources || []).map(t => String(t).trim().toLowerCase()).filter(Boolean))]
+  if (sources.length) item.security_sources = sources
 
   const mgmt = data.management
   if (mgmt) {

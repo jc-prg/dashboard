@@ -52,6 +52,7 @@ function loadConfig() {
       icon_image: item.icon_image || null,
       icon_invert_dark: item.icon_invert_dark === true,
       tags: item.tags || [],
+      security_sources: item.security_sources || [],
       management: mgmt,
       actions,
     }
