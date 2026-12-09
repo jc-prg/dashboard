@@ -62,7 +62,9 @@ deviations in `04-collector-und-regeln.md` "Umsetzung P2"). Pipeline: `inputs/ma
 (polling, rotation/truncate, cursor stored in the same DB transaction as the events) → `normalizers/*`
 (nginx-json, journal, nextcloud, secevent → SecEvent v1, UTC, `redact.js`) → `enrich.js` (ip_scope, own WAN ip)
 → `rules/classify.js` → `db.js` (`node:sqlite`, schema migrations via `user_version`) → `rules/detect.js`
-(threshold in memory, rebuilt by `collector.replay()` on start; absence) → `alerts.js` (one open alert per
+(threshold and sequence in memory, rebuilt by `collector.replay()` on start; new_value with the persistent
+`seen_values` table and a learning period that starts at activation, `settings` key `new_value_start:<rule>`;
+absence) → `alerts.js` (one open alert per
 rule+group) → `notifier.js` (every 15 s: mail decision via `decide()`, cooldown, hourly limit + storm mail,
 quiet hours, retries 5/15/60 min, daily digest; `mail_state` per alert). Mail texts only from `mailText.js`,
 which sees just severity/rule_id/summary/count/period/id – never title, ips, users or paths. Settings:
@@ -75,7 +77,8 @@ to the item's `warnings` with `type: 'security'` and `alert_id` (the warning lin
 The backend writes its own SecEvents with `backend/src/seclog.js` (copy of the module in concept 07, keep in
 sync): failed Basic-auth logins (`middleware/auth.js`, same wrong credentials per ip once per 10 min because
 the frontend polls `/api/auth/check`), `auth.2fa_failed` / `auth.success` (`routes/auth.js`), rate limits
-(`index.js`); `2FA_REQUIRED` and requests without credentials are `secQuiet`. Tests write nothing unless
+(`index.js`); `2FA_REQUIRED` and requests without credentials are `secQuiet`. `seclogAdmin.js` writes
+`admin.change` for successful item/import/export/action/settings requests (route table). Tests write nothing unless
 `SECLOG_FILE` is set. `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
 Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
 `{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.

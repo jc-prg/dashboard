@@ -129,18 +129,27 @@ Mail, falsche SMTP-Daten → `mail_state=failed` und „Mail failing“. Offen a
 ## P4 – Weitere Regeltypen und eigene Apps
 
 **Aufgaben**
-- [ ] Regeltypen `sequence` und `new_value` umsetzen und die Regeln `login-after-failures`,
-      `new-login-origin` (Lernphase 14 Tage ab Aktivierung) und optional `new-country` aktivieren
-- [ ] todo: `seclog.js` einbauen ([07](07-anleitung-apps-anbinden.md) §3), `trust proxy` prüfen,
-      Login/Rate-Limit/Admin-Events, Volume nur `/var/log/seclog/apps/todo`
-- [ ] todo: Login-Pfad im fail2ban-Filter `nginx-sec-auth` prüfen bzw. ergänzen
+- [x] Regeltypen `sequence` und `new_value` umgesetzt (2026-12-09): `login-after-failures` (5× `auth.failed`,
+      dann `auth.success`/`ssh.login` von einer **WAN**-IP in 30 min → `critical`, eine Serie = ein Alert) und
+      `new-login-origin` (Lernphase 14 Tage ab Aktivierung, die bis dahin gespeicherten Logins sind die
+      Basis; Lernstand unter Sources). `new-country` bleibt inaktiv (`requires: geo`, GeoIP erst in P5)
+- [x] todo: ist dieselbe App wie kanban (siehe kanban-Zeilen unten)
+- [x] Login-Pfad im fail2ban-Filter `nginx-sec-auth` (Proxy-Repo): `/api/auth` (kanban) ergänzt, ein
+      `BASE_PATH`-Präfix ist erlaubt; `test-filters.sh` erwartet 5 Treffer
 - [x] Dashboard-Backend Logins (2026-12-09): `seclog.js` eingebaut; `auth.failed` (Basic-Auth, mit eingegebenem
       Benutzernamen, gleiche falsche Zugangsdaten je IP nur alle 10 min wegen des Verbindungs-Pollings),
       `auth.2fa_failed`, `auth.success` (nach 2FA), `auth.locked` (apiLimiter), `http.ratelimited` (2FA-Mail);
       Volume nur `/var/log/seclog/apps/dashboard`
-- [ ] Dashboard-Backend: `admin.change` (CRUD, Aktionen, Import)
-- [ ] todo: Node-Prozess nur an `127.0.0.1` bzw. das Docker-Netz binden (Rest-Empfehlung zu F-08)
-- [ ] Regel `source-silent` für todo und dashboard ergänzen, falls sinnvoll
+- [x] Dashboard-Backend: `admin.change` (`backend/src/seclogAdmin.js`, Tabelle Methode + Pfad → feste `msg`):
+      Eintrag angelegt/geändert (`low`), gelöscht, Import, Export, Remote-Aktion (`medium`), UI-Einstellungen
+      (`info`); nur nach Erfolg. Hinweis: Aus dem Internet löst jede dieser Aktionen `admin-change-from-wan`
+      (`high`, Sofort-Mail) aus – bei Bedarf in Security → Settings pro Regel anpassen
+- [x] Event-Details: Beim Aufklappen eines Events zeigt die Eventliste die anderen Events desselben
+      Requests (`request_id`, z. B. Proxy-401 + `auth.failed` der App)
+- [ ] todo/kanban: Node-Prozess nur an `127.0.0.1` bzw. das Docker-Netz binden (Rest-Empfehlung zu F-08) –
+      auf dem Server prüfen (`HOST` in der kanban-`.env`)
+- [x] `source-silent` für kanban und dashboard: bewusst **nicht** – beide schreiben nur bei Ereignissen,
+      Stille ist dort der Normalfall
 - [x] kanban: `seclog.js` + `seclog-admin.js` eingebaut (v1.25.1, 2026-12-09) — Login, 2FA, API-Key,
       Limiter, Admin-Aktionen, `input.rejected`; Erfahrungen in [07](07-anleitung-apps-anbinden.md) §11
 - [ ] kanban: auf dem Server `/var/log/seclog/apps/kanban` anlegen, `.env` (`SECLOG_DIR`, `SECLOG_HOST`,

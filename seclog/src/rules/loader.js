@@ -5,8 +5,9 @@ const yaml = require('js-yaml')
 const { compileMatch, resolve } = require('./match')
 const { parseDuration, SEVERITIES } = require('../util')
 
-const ACTIVE_TYPES = ['threshold', 'absence']
-const LATER_TYPES = ['sequence', 'new_value']          // P4: loaded, but inactive
+const TYPES = ['threshold', 'sequence', 'new_value', 'absence']
+// requirements that are not available yet -> the rule is loaded, but inactive
+const MISSING_REQUIREMENTS = { geo: 'needs a GeoIP database (P5)' }
 // mail texts must not contain ip, user or path (concept 05)
 const SUMMARY_PLACEHOLDERS = ['app', 'apps', 'vhost', 'count']
 
@@ -52,10 +53,34 @@ function compileRules(doc) {
 
   const detect = (doc.detect || []).map(rule => {
     unique(rule.id)
-    if (![...ACTIVE_TYPES, ...LATER_TYPES].includes(rule.type)) throw new Error(`${rule.id}: unknown type "${rule.type}"`)
+    if (!TYPES.includes(rule.type)) throw new Error(`${rule.id}: unknown type "${rule.type}"`)
     checkSeverity(rule, rule.severity)
     checkSummary(rule)
-    if (LATER_TYPES.includes(rule.type)) return { ...rule, kind: 'detect', active: false, inactive_reason: 'rule type available from P4' }
+    if (rule.requires && MISSING_REQUIREMENTS[rule.requires]) {
+      return { ...rule, kind: 'detect', active: false, inactive_reason: MISSING_REQUIREMENTS[rule.requires] }
+    }
+    if (rule.type === 'sequence') {
+      // two steps: A (min_count times) followed by B within the window, same group
+      if (!Array.isArray(rule.steps) || rule.steps.length !== 2) throw new Error(`${rule.id}: sequence needs exactly two steps`)
+      if (!Array.isArray(rule.group_by) || !rule.group_by.length) throw new Error(`${rule.id}: sequence needs group_by`)
+      const windowMs = parseDuration(rule.window)
+      if (!windowMs) throw new Error(`${rule.id}: sequence needs a window (e.g. 30m)`)
+      const steps = rule.steps.map((st, i) => {
+        if (!st?.match) throw new Error(`${rule.id}: step ${i + 1} needs match`)
+        const minCount = st.min_count === undefined ? 1 : Number(st.min_count)
+        if (!(minCount >= 1)) throw new Error(`${rule.id}: step ${i + 1} min_count must be >= 1`)
+        return { minCount, test: compileMatch(st.match, lists, `${rule.id} step ${i + 1}`) }
+      })
+      return { ...rule, kind: 'detect', active: rule.enabled !== false, windowMs, steps }
+    }
+    if (rule.type === 'new_value') {
+      // first occurrence of a value combination, after a learning period (no alerts while learning)
+      if (!rule.match) throw new Error(`${rule.id}: new_value needs match`)
+      if (!Array.isArray(rule.key) || !rule.key.length) throw new Error(`${rule.id}: new_value needs key`)
+      const learningMs = rule.learning_period === undefined ? 14 * 86400e3 : parseDuration(rule.learning_period)
+      if (learningMs === null) throw new Error(`${rule.id}: invalid learning_period`)
+      return { ...rule, kind: 'detect', active: rule.enabled !== false, learningMs, test: compileMatch(rule.match, lists, rule.id) }
+    }
     if (rule.type === 'threshold') {
       if (!rule.match) throw new Error(`${rule.id}: threshold needs match`)
       if (!Array.isArray(rule.group_by) || !rule.group_by.length) throw new Error(`${rule.id}: threshold needs group_by`)

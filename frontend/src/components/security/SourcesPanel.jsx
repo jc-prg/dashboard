@@ -59,6 +59,14 @@ export default function SourcesPanel({ token }) {
             </span>
           ))}
         </div>
+        {(d.learning || []).map(l => (
+          <p key={l.id} className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            <code>{l.id}</code>: {l.learning
+              ? <>learning until {formatTime(l.learning_until, { seconds: false })} – no alerts yet</>
+              : <>active since {formatTime(l.learning_until, { seconds: false })}</>}
+            {' '}· {l.known_values} known value{l.known_values === 1 ? '' : 's'}
+          </p>
+        ))}
       </section>
 
       <section>

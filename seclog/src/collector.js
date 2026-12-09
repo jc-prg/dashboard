@@ -1,8 +1,8 @@
 'use strict'
 
-const { insertEvent, rowToEvent } = require('./db')
+const { insertEvent, rowToEvent, getSetting, setSetting } = require('./db')
 const { classify } = require('./rules/classify')
-const { ThresholdDetector, checkAbsence } = require('./rules/detect')
+const { ThresholdDetector, SequenceDetector, checkAbsence, valueKey } = require('./rules/detect')
 const { raiseAlert, renderSummary } = require('./alerts')
 const { render, formatDuration } = require('./util')
 
@@ -56,6 +56,7 @@ class Collector {
     this.now = now
     this.log = log
     this.detector = new ThresholdDetector()
+    this.sequences = new SequenceDetector()
     this.stats = new HourlyStats()
     this.lastError = new Map()      // input -> ms of the last seclog.error event (max 1/min)
   }
@@ -127,6 +128,18 @@ class Collector {
   }
 
   detect(event, id, { replay = false } = {}) {
+    for (const hit of this.sequences.observe(event, this.rules, id)) {
+      if (replay) continue
+      const { rule, groupKey, count } = hit
+      const vars = { ...event, apps: event.app, count }
+      raiseAlert(this.db, {
+        ruleId: rule.id, groupKey, severity: rule.severity || 'high',
+        title: render(rule.title || rule.summary || rule.id, vars),
+        summary: renderSummary(rule.summary, vars, rule.id),
+        ts: event.ts, eventIds: hit.ids, count,
+      })
+    }
+    if (!replay) this.newValue(event, id)
     for (const hit of this.detector.observe(event, this.rules, id)) {
       if (replay) continue
       const { rule, groupKey, bucket } = hit
@@ -148,6 +161,59 @@ class Collector {
         increment: false,
       })
     }
+  }
+
+  // new_value rules: the first occurrence of a value combination raises an alert - after the
+  // learning period. Seen values are stored in seen_values (persistent).
+  newValue(event, id) {
+    for (const rule of this.rules?.detect || []) {
+      if (!rule.active || rule.type !== 'new_value' || !rule.test(event)) continue
+      const key = valueKey(rule, event)
+      if (key === null) continue
+      const known = this.db.prepare('SELECT 1 FROM seen_values WHERE rule_id = ? AND key = ?').get(rule.id, key)
+      if (known) continue
+      this.db.prepare('INSERT INTO seen_values (rule_id, key, first_ts) VALUES (?, ?, ?)').run(rule.id, key, event.ts)
+      const start = this.newValueStart(rule)
+      if (Date.parse(event.ts) < start + rule.learningMs) continue        // still learning
+      const vars = { ...event, apps: event.app, count: 1 }
+      raiseAlert(this.db, {
+        ruleId: rule.id, groupKey: key, severity: rule.severity || 'medium',
+        title: render(rule.title || rule.summary || rule.id, vars),
+        summary: renderSummary(rule.summary, vars, rule.id),
+        ts: event.ts, eventIds: [id],
+      })
+    }
+  }
+
+  // start of the learning period = first time the rule was active. On activation the stored events
+  // are taken as known values (baseline), so after the learning period only really new ones alert.
+  newValueStart(rule) {
+    const key = `new_value_start:${rule.id}`
+    const start = getSetting(this.db, key, null)
+    if (start) return Date.parse(start)
+    const now = this.now()
+    setSetting(this.db, key, new Date(now).toISOString())
+    const insert = this.db.prepare('INSERT OR IGNORE INTO seen_values (rule_id, key, first_ts) VALUES (?, ?, ?)')
+    for (const row of this.db.prepare('SELECT * FROM events ORDER BY id').iterate()) {
+      const ev = rowToEvent(row)
+      if (!rule.test(ev)) continue
+      const k = valueKey(rule, ev)
+      if (k !== null) insert.run(rule.id, k, ev.ts)
+    }
+    return now
+  }
+
+  // learning state of the new_value rules (for the Sources view)
+  newValueState() {
+    return (this.rules?.detect || []).filter(r => r.active && r.type === 'new_value').map(r => {
+      const start = getSetting(this.db, `new_value_start:${r.id}`, null)
+      const until = start ? new Date(Date.parse(start) + r.learningMs).toISOString() : null
+      return {
+        id: r.id, learning_since: start, learning_until: until,
+        learning: !start || Date.parse(until) > this.now(),
+        known_values: this.db.prepare('SELECT count(*) AS n FROM seen_values WHERE rule_id = ?').get(r.id).n,
+      }
+    })
   }
 
   // proxy 401/403 whose request also produced an app event -> data.dup_of (display only; the
@@ -174,8 +240,11 @@ class Collector {
 
   // rebuild the threshold counters from the stored events (after a restart, no new alerts)
   replay() {
-    const windows = (this.rules?.detect || []).filter(r => r.active && r.type === 'threshold').map(r => r.windowMs)
+    // new_value rules: start their learning period (and baseline) as soon as they are active
+    for (const rule of this.rules?.detect || []) if (rule.active && rule.type === 'new_value') this.newValueStart(rule)
+    const windows = (this.rules?.detect || []).filter(r => r.active && (r.type === 'threshold' || r.type === 'sequence')).map(r => r.windowMs)
     this.detector.reset()
+    this.sequences.reset()
     if (!windows.length) return 0
     const since = new Date(this.now() - Math.max(...windows)).toISOString()
     const rows = this.db.prepare('SELECT * FROM events WHERE ts >= ? ORDER BY ts, id').all(since)

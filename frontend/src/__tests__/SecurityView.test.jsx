@@ -40,7 +40,7 @@ function mockFetch(overrides = {}) {
   const all = { ...responses, ...overrides }
   global.fetch = vi.fn((url, opts = {}) => {
     const path = url.replace(/^api\/security/, '')
-    const key = Object.keys(all).find(k => path.startsWith(k))
+    const key = Object.keys(all).sort((a, b) => b.length - a.length).find(k => path.startsWith(k))   // most specific first
     const body = key ? all[key] : { error: 'not found' }
     return Promise.resolve({ ok: !!key, status: key ? 200 : 404, json: () => Promise.resolve(body) })
   })
@@ -153,6 +153,21 @@ describe('SecurityView', () => {
     expect(await screen.findByText('auth.failed')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Severity' }), 'high')
     await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('/events?') && u.includes('severity=high'))).toBe(true))
+  })
+
+  it('expanding an event shows the other events of the same request', async () => {
+    window.history.replaceState(null, '', '/#security/events')
+    const proxyEv = { ...event, id: 2, source: 'proxy', app: 'proxy', event: 'http.unauthorized', status: 401, request_id: 'abc' }
+    const appEv = { ...event, id: 3, source: 'app', app: 'dashboard', event: 'auth.failed', user: 'mallory', request_id: 'abc' }
+    mockFetch({
+      '/events?request_id=abc': { available: true, events: [appEv, proxyEv], next_cursor: null },
+      '/events': { available: true, events: [proxyEv], next_cursor: null },
+    })
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await userEvent.click(await screen.findByText('http.unauthorized'))
+    expect(await screen.findByText('Same request (1 more event):')).toBeInTheDocument()
+    expect(screen.getByText('app/dashboard')).toBeInTheDocument()
+    expect(screen.getByText('mallory')).toBeInTheDocument()
   })
 
   it('severity ">= medium" asks the api for min_severity', async () => {

@@ -143,13 +143,14 @@ detect:
       Läuft die Quelle? proxy: docker ps / log/access.json. host: systemctl status seclog-journal
       seclog-f2b-status.timer. Ein unerwartetes Verstummen kann auch Manipulation bedeuten.
 
-  # --- from P4 on (rule types sequence / new_value): loaded, but inactive ---
+  # strongest indicator: guessing succeeded. Only from the internet - a few typos at home followed
+  # by the right password are not an attack. One series raises one alert.
   - id: login-after-failures
     type: sequence
     group_by: [ src_ip ]
     steps:
       - { match: { event: auth.failed }, min_count: 5 }
-      - { match: { event: auth.success } }
+      - { match: { event: [auth.success, ssh.login], ip_scope: wan } }
     window: 30m
     severity: critical
     summary: "Erfolgreicher Login nach Fehlversuchsserie ({{app}})"
@@ -162,7 +163,7 @@ detect:
     type: new_value
     match: { event: [auth.success, ssh.login], ip_scope: wan }
     key: [ app, user, src_ip ]
-    learning_period: 14d
+    learning_period: 14d                 # no alerts in the first 14 days after activation (baseline)
     severity: medium
     summary: "Login von neuer IP ({{app}})"
     title: "Login von neuer IP: {{user}}@{{app}} von {{src_ip}}"

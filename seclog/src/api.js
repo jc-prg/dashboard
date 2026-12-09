@@ -226,6 +226,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
       available: true,
       sources: sourceStates(),
       rules: rulesStore.summary(),
+      learning: collector ? collector.newValueState() : [],
       wan_ip_known: !!enricher.wanIp,
       f2b: (({ state, updated_at, age_s, error }) => ({ state, updated_at, age_s, error }))(f2b()),
     })

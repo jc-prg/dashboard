@@ -228,6 +228,7 @@ router.post('/', (req, res) => {
     const raw = addItem(req.body)
     if (needsWarningPoll(raw)) refreshDetails(raw)
     const item = enrichRaw(raw)
+    res.locals.createdId = item.id      // for the security log (seclogAdmin.js)
     append({ type: 'create', itemId: item.id, itemName: item.name, success: true })
     res.status(201).json(item)
   } catch (err) {

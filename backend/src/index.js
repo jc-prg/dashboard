@@ -18,6 +18,7 @@ const { readSettings, updateSettings } = require('./settings')
 const { refreshAllIcons, pruneIcons } = require('./icons')
 const { secEventOnce, secHttpLogger, seclogStatus } = require('./seclog')
 const { startSecurityAlertPoller } = require('./securityAlerts')
+const { secAdminLogger } = require('./seclogAdmin')
 
 maybeResetPassword()
 
@@ -88,6 +89,7 @@ app.use(apiLimiter)            // 1. Rate limiting — before auth to cover brut
 app.use(auth)                  // 2. Basic auth (password) — all routes
 app.use('/api/auth/2fa/send', twoFaSendLimiter) // 3. Extra tight limit for 2FA email
 app.use(twoFactorMiddleware()) // 4. 2FA check — skips /api/auth/2fa/* automatically
+app.use(secAdminLogger())      // 5. security log: admin.change after successful changes
 
 app.use('/api/auth', authRouter)
 app.use('/api/items', itemsRouter)

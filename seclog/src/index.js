@@ -92,6 +92,7 @@ function minutely() {
       diffBans(db, readF2bStatus(F2B_STATUS), collector)
     })
     collector.detector.prune(rulesStore.rules)
+    collector.sequences.prune(rulesStore.rules)
     maintenance.tick()
   } catch (err) {
     console.error(`[seclog] scheduler: ${err.message}`)

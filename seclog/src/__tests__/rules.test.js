@@ -19,9 +19,19 @@ describe('rules loader', () => {
     expect(() => compileRules({ version: 2 })).toThrow(/version/)
   })
 
-  it('loads sequence/new_value as inactive (P4)', () => {
-    const r = compileRules(base({ detect: [{ id: 's', type: 'sequence' }, { id: 'n', type: 'new_value' }] }))
-    expect(r.detect.map(d => d.active)).toEqual([false, false])
+  it('compiles sequence and new_value rules, rejects incomplete ones; requires: geo stays inactive', () => {
+    const r = compileRules(base({ detect: [
+      { id: 's', type: 'sequence', group_by: ['src_ip'], window: '30m', steps: [{ match: { event: 'auth.failed' }, min_count: 5 }, { match: { event: 'auth.success' } }] },
+      { id: 'n', type: 'new_value', match: { event: 'auth.success' }, key: ['app', 'user', 'src_ip'] },
+      { id: 'g', type: 'new_value', match: { event: 'auth.success' }, key: ['user', 'geo.country'], requires: 'geo' },
+    ] }))
+    expect(r.detect.map(d => [d.id, d.active])).toEqual([['s', true], ['n', true], ['g', false]])
+    expect(r.detect[0]).toMatchObject({ windowMs: 1800e3, steps: [{ minCount: 5 }, { minCount: 1 }] })
+    expect(r.detect[1].learningMs).toBe(14 * 86400e3)
+    expect(r.detect[2].inactive_reason).toMatch(/GeoIP/)
+    expect(() => compileRules(base({ detect: [{ id: 's', type: 'sequence', group_by: ['src_ip'], window: '30m', steps: [{ match: {} }] }] }))).toThrow(/two steps/)
+    expect(() => compileRules(base({ detect: [{ id: 's', type: 'sequence', group_by: ['src_ip'], steps: [{ match: {} }, { match: {} }] }] }))).toThrow(/window/)
+    expect(() => compileRules(base({ detect: [{ id: 'n', type: 'new_value', match: {} }] }))).toThrow(/key/)
   })
 
   it('loads the shipped config/seclog/security-rules.yml', () => {

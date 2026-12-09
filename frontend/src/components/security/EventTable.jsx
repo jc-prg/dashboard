@@ -37,7 +37,36 @@ function query(filters, cursor) {
   return `/events?${p}`
 }
 
-function EventRow({ e, onIp }) {
+// Events of the same request (proxy line + app event share the X-Request-ID of the proxy)
+function RelatedEvents({ token, e }) {
+  const [related, setRelated] = useState(null)
+  useEffect(() => {
+    let active = true
+    securityGet(token, `/events?request_id=${encodeURIComponent(e.request_id)}&limit=20`)
+      .then(d => active && setRelated(d.available === false ? [] : (d.events || []).filter(x => x.id !== e.id)))
+      .catch(() => active && setRelated([]))
+    return () => { active = false }
+  }, [token, e.id, e.request_id])
+  if (!related?.length) return null
+  return (
+    <div className="mx-4 mb-1 text-xs">
+      <p className="text-gray-500 dark:text-gray-400 mb-0.5">Same request ({related.length} more event{related.length === 1 ? '' : 's'}):</p>
+      {related.map(r => (
+        <div key={r.id} className="flex flex-wrap gap-x-3 font-mono text-gray-600 dark:text-gray-300">
+          <span className="text-gray-400">{formatTime(r.ts)}</span>
+          <SeverityBadge severity={r.severity} />
+          <span>{r.source}/{r.app}</span>
+          <span>{r.event}</span>
+          {r.user && <span>{r.user}</span>}
+          {r.status && <span>{r.status}</span>}
+          {r.msg && <span className="truncate">{r.msg}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function EventRow({ e, onIp, token }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="border-b border-gray-100 dark:border-gray-700 last:border-0">
@@ -53,6 +82,7 @@ function EventRow({ e, onIp }) {
           {e.status && <span className="text-gray-400"> {e.status}</span>}
         </span>
       </button>
+      {open && e.request_id && <RelatedEvents token={token} e={e} />}
       {open && (
         <pre className="mx-4 mb-2 px-3 py-2 bg-gray-100 dark:bg-gray-900 text-xs text-gray-700 dark:text-gray-300 rounded overflow-x-auto whitespace-pre-wrap break-words">
           {JSON.stringify(e, null, 2)}
@@ -135,7 +165,7 @@ export default function EventTable({ token, initial = {}, onIp }) {
       </div>
       {pages.error && <p className="px-4 py-2 text-xs text-red-600">{pages.error}</p>}
       {!pages.loading && !pages.events.length && <Empty>No events match.</Empty>}
-      {pages.events.map(e => <EventRow key={e.id} e={e} onIp={onIp} />)}
+      {pages.events.map(e => <EventRow key={e.id} e={e} onIp={onIp} token={token} />)}
       {pages.next && (
         <div className="text-center py-3">
           <button onClick={more} className="text-sm text-blue-600 dark:text-blue-400">Load more</button>
