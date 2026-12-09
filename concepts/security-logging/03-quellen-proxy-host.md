@@ -241,8 +241,8 @@ Nextcloud deckt die Jail `nextcloud` über das Nextcloud-Log ab.
 [Definition]
 # failed logins only: POST on known login endpoints with 401/403
 # add a path here when a new app with its own login is published
-failregex = ^\{"v":1,"ts":"[^"]+","src_ip":"<HOST>","vhost":"[^"]*","method":"POST","uri":"/(api/login|login|api/auth/2fa/verify)(\?[^"]*)?","status":(401|403),
-            ^\{"v":1,"ts":"[^"]+","src_ip":"<HOST>","vhost":"ctrl\.jean-claude\.de","method":"GET","uri":"/api/auth/check","status":401,
+failregex = ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>","vhost":"[^"]*","method":"POST","uri":"/(api/login|login|api/auth/2fa/verify)(\?[^"]*)?","status":(401|403),
+            ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>","vhost":"ctrl\.jean-claude\.de","method":"GET","uri":"/api/auth/check","status":401,
 # %%z: the offset must be parsed, otherwise every hit looks 1 h old and nobody is banned
 datepattern = "ts":"%%Y-%%m-%%dT%%H:%%M:%%S%%z
 ```
@@ -250,10 +250,15 @@ datepattern = "ts":"%%Y-%%m-%%dT%%H:%%M:%%S%%z
 ```ini
 # /etc/fail2ban/filter.d/nginx-sec-scan.conf
 [Definition]
-failregex = ^\{"v":1,"ts":"[^"]+","src_ip":"<HOST>",.*"uri":"/(\.env|\.git|\.aws|\.ssh|wp-login\.php|wp-admin|xmlrpc\.php|phpmyadmin|pma|vendor/phpunit|cgi-bin|actuator|server-status|boaform|HNAP1)
-            ^\{"v":1,"ts":"[^"]+","src_ip":"<HOST>",.*"status":444,
+failregex = ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>",.*"uri":"/(\.env|\.git|\.aws|\.ssh|wp-login\.php|wp-admin|xmlrpc\.php|phpmyadmin|pma|vendor/phpunit|cgi-bin|actuator|server-status|boaform|HNAP1)
+            ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>",.*"status":444,
 datepattern = "ts":"%%Y-%%m-%%dT%%H:%%M:%%S%%z
 ```
+
+**Wichtig:** fail2ban schneidet den per `datepattern` gefundenen Zeitstempel (`"ts":"…`) aus der Zeile,
+**bevor** `failregex` angewendet wird. Ein verankertes `"ts":"[^"]+"` im Regex trifft deshalb nie (in der
+ersten Fassung dieses Konzepts so enthalten, beim Test mit `fail2ban-regex` aufgefallen). Der Teil ist darum
+optional: `(?:"ts":"[^"]*)?`.
 
 Der Filter `nginx-sec-auth` hängt an der Feldreihenfolge aus 1.1 (`v`, `ts`, `src_ip`, `vhost`,
 `method`, `uri`, `status`). Die Reihenfolge im `log_format` deshalb nicht ändern. Testen mit

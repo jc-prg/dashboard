@@ -146,6 +146,25 @@ appears to come from the proxy: all internet clients share one rate-limit bucket
 is matched against the proxy's address, and the 2FA cookie is set without the `Secure` flag. Never
 put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone coming through it.
 
+### Security logging (seclog)
+
+The `seclog` container collects security-relevant logs (concept and roadmap: `concepts/security-logging/`).
+Phase 1 shows raw data in the dashboard, menu **Security**: the proxy's JSON access log (`access.json`,
+query strings removed, share tokens and WebDAV paths redacted) and the fail2ban jail status. Data is kept
+in memory only.
+
+| Variable            | Purpose                                                                 |
+|---------------------|-------------------------------------------------------------------------|
+| `SECLOG_API_TOKEN`  | Shared secret backend ↔ seclog, required (`openssl rand -hex 32`)        |
+| `SECLOG_PROXY_LOGS` | Directory with the proxy's `access.json` (prod: `/projects/prod/proxy/log`) |
+| `SECLOG_HOST_LOGS`  | Directory with `f2b-status.json` (prod: `/var/log/seclog/host`)          |
+| `SECLOG_GID`        | Group that may read both directories (default 1500 = `seclog`)          |
+
+Without the two directory variables, `config/seclog-dev/proxy-log` and `config/seclog-dev/host` are used
+(local testing, gitignored). The host side (proxy JSON log, fail2ban, status timer) is set up by
+`host/debian/install.sh` in the proxy repo. `seclog` has no published port, mounts the logs read-only and
+does not see `config/secrets`; the backend forwards only `GET /api/security/{stats,raw/proxy,f2b}`.
+
 ## Architecture
 
 ```
@@ -172,6 +191,7 @@ put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone com
 - **Backend** — Node.js + Express; reads and writes `items.yml` directly (no database)
 - **Health checks** — HTTP polling on a configurable interval (default: 60 s); results cached in memory
 - **SSH actions** — fresh connection per action via the `ssh2` library, closed immediately after
+- **seclog** — Node.js + Express; tails security logs read-only, internal API on port 3002 (only inside `dashboard_net`)
 
 ## Development
 
@@ -183,6 +203,9 @@ npm test           # run all tests
 # Frontend (in frontend/)
 npm run dev        # Vite dev server
 npm test           # run all tests (vitest)
+
+# seclog (in seclog/)
+npm test           # run all tests (jest)
 ```
 
 Source code is copied into the images at build time, so `docker compose restart` does not pick up
@@ -191,6 +214,7 @@ code changes — rebuild instead:
 ```bash
 docker compose up -d --build backend    # after backend changes
 docker compose up -d --build frontend   # after frontend changes
+docker compose up -d --build seclog     # after seclog changes
 ```
 
 ## API
@@ -208,6 +232,9 @@ All endpoints require `Authorization: Basic <token>`.
 | `DELETE` | `/api/items/:id`                | Delete item                |
 | `GET`    | `/api/items/:id/status`         | Poll single item status    |
 | `POST`   | `/api/items/:id/action/:action` | Trigger SSH action         |
+| `GET`    | `/api/security/stats`           | Security log counters, file and fail2ban state (via seclog) |
+| `GET`    | `/api/security/raw/proxy`       | Recent proxy log lines (`limit`, `min_status`) |
+| `GET`    | `/api/security/f2b`             | fail2ban jail status       |
 
 ## Security notes
 

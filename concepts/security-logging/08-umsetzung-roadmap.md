@@ -24,20 +24,29 @@ Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
 ## P1 – Proxy-JSON-Log und fail2ban (Abwehr)
 
 **Aufgaben**
-- [ ] `nginx.conf`: `log_format sec_json` plus zweites `access_log` ([03](03-quellen-proxy-host.md) §1.1)
-- [ ] `domain.conf` und weitere Templates: `X-Request-ID`. Danach `./create`
-- [ ] `docker-compose.yml`: Mount `${NGINX_LOGS:-./log}:/var/log/nginx`. `.env.sample` ergänzen
-- [ ] Host: Gruppe `seclog` (GID 1500) anlegen, `log/` mit `chgrp seclog`, Modus `2750`
-- [ ] Logrotate für `log/*.json`, Containername im `postrotate` prüfen
-- [ ] fail2ban installieren. Filter `nginx-sec-auth` (nur Login-Pfade) und `nginx-sec-scan`, beide mit
+- [x] `nginx.conf`: `log_format sec_json` plus zweites `access_log` ([03](03-quellen-proxy-host.md) §1.1)
+- [x] `domain.conf` und `domain-no-ssl.conf`: `X-Request-ID`. Danach `./create` (prod offen)
+- [x] `docker-compose.yml`: Mount `${NGINX_LOGS:-./log}:/var/log/nginx`. `.env.sample` ergänzen
+- [x] Host: Gruppe `seclog` (GID 1500) anlegen, `log/` mit `chgrp seclog`, Modus `2750` – per `host/debian/install.sh` im Proxy-Repo (Ausführen auf .41 offen)
+- [x] Logrotate für `log/*.json` (+ `*.log`), Containername wird von `install.sh` eingesetzt
+- [x] fail2ban installieren. Filter `nginx-sec-auth` (nur Login-Pfade) und `nginx-sec-scan`, beide mit
       `%%z` im `datepattern`. Jails inkl. `sshd` und `recidive`, `ignorecommand` für die eigene WAN-IP
-- [ ] **Erste Woche nur protokollieren** (`banaction = dummy`), täglich `fail2ban-client status` prüfen.
+      (Dateien in `host/debian/`, geprüft mit `test-filters.sh` gegen echte nginx-Zeilen)
+- [ ] **Erste Woche nur protokollieren** (`banaction = dummy`, so ausgeliefert), täglich `fail2ban-client status`
+      bzw. Dashboard → Security → fail2ban prüfen.
       Danach auf `DOCKER-USER` umstellen, zuerst mit `bantime = 5m`
 - [ ] Heim-Nextcloud: `trusted_proxies` (nur Proxy-IP, feste Container-IP), eigenes Log-Verzeichnis,
       Jail `nextcloud`. Upstream-IP in `PROXY_DOMAINS` prüfen (.54 → .41?)
-- [ ] Proxy-README aktualisieren (Rate-Limit-Werte, Logs)
+- [x] Proxy-README aktualisieren (Rate-Limit-Werte, Logs, Host-Setup)
+- [x] **Sichtbarkeit im Dashboard (vorgezogen aus P2):** `seclog`-Grundgerüst (Tail mit Rotation/Truncate,
+      Schwärzen, Ringpuffer im Speicher, Status-Datei von fail2ban), Backend-Route `/api/security/{stats,raw/proxy,f2b}`,
+      Menü „Security“ mit Rohdaten. Host-Timer `seclog-f2b-status` schreibt `/var/log/seclog/host/f2b-status.json`
+- [ ] Rollout auf .41: `sudo host/debian/install.sh`, Proxy `./create && ./start`, Dashboard-`.env`
+      (`SECLOG_API_TOKEN`, `SECLOG_PROXY_LOGS`, `SECLOG_HOST_LOGS`), `docker compose up -d --build`
 
 **Akzeptanz**
+- Dashboard → Security zeigt neue Proxy-Zeilen nach höchstens 5 s, ohne Query-Werte; der Tab „fail2ban“ zeigt
+  alle Jails mit „log only (dummy)“ und einen Stand, der höchstens 1–2 min alt ist
 - `tail -1 log/access.json | jq .` liefert gültiges JSON mit `vhost`, `request_id` und `limit_req`
 - `fail2ban-regex log/access.json /etc/fail2ban/filter.d/nginx-sec-auth.conf` findet Testzeilen mit
   korrekter Zeit (nicht eine Stunde versetzt)
@@ -52,7 +61,7 @@ Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
 ## P2 – Collector, Speicherung und Security-Ansicht
 
 **Aufgaben**
-- [ ] `dashboard/seclog/` anlegen: Tail, Normalizer `nginx-json`, `nextcloud`, `journal`, `secevent`
+- [ ] `dashboard/seclog/` ausbauen (Grundgerüst mit Tail und Schwärzen kommt aus P1): Offset-Persistenz, Normalizer `nginx-json`, `nextcloud`, `journal`, `secevent`
 - [ ] UTC-Umrechnung, Schwärzen von Pfaden und sudo-Argumenten (`redact.js`), `app` aus dem Verzeichnisnamen
 - [ ] SQLite-Schema, Retention, Backup in `config/seclog-state/`
 - [ ] Regel-Engine mit `classify`, `threshold` (inkl. Duplikat-Abgleich per `request_id`) und `absence`,

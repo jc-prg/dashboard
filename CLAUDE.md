@@ -25,6 +25,13 @@ npm test -- --testPathPattern=configWriter  # run a single test file
 npm run test:watch # watch mode
 ```
 
+## seclog commands (in `seclog/`)
+
+```bash
+npm test           # run all tests (jest)
+docker compose up -d --build seclog   # rebuild/restart after seclog changes
+```
+
 ## Frontend commands (in `frontend/`)
 
 ```bash
@@ -47,6 +54,17 @@ All items are defined in `config/items.yml`, which is volume-mounted into the ba
 - **`actions.js`** — executes remote actions (reboot, restart) over SSH via `ssh.js`.
 - **`routes/items.js`** — CRUD for items. `managementInfo()` strips sensitive fields before returning to the client.
 - **`routes/actions.js`** — triggers SSH actions; passes the full `allItems` list to `executeAction` so ssh-compose items can resolve their server's credentials.
+
+### Security logging (`seclog/`)
+
+Separate container (concept: `concepts/security-logging/`, phases P0–P5 in `08-umsetzung-roadmap.md`). P1 state:
+tails the proxy's `access.json` (`src/tail.js`, handles rotation/truncate), redacts paths and drops query strings
+(`src/redact.js`) before keeping records in an in-memory ring buffer (`src/proxyLog.js`), and reads the host's
+fail2ban status file (`src/f2bStatus.js`). Internal API on port 3002 with a bearer token (`SECLOG_API_TOKEN`), no
+published port. Rights separation: seclog mounts only the log directories read-only (never `config/secrets` or
+`config/state`); the backend never mounts the logs. The backend's `routes/security.js` forwards an allowlist of
+GET endpoints and answers `200 {available:false}` when seclog is down (so `apiLimiter` is not hit). Frontend:
+`SecurityView.jsx` + `useSecurity.js` (menu "Security"), polls every 5 s while open.
 
 ### Management types
 
@@ -74,4 +92,5 @@ All endpoints require Basic auth. Prefix: `/api`
 - `GET /api/items/:id/status` — poll single item status
 - `POST /api/items/:id/action/:action` — trigger SSH action
 - `GET /api/auth/check` — validate credentials
+- `GET /api/security/{stats,raw/proxy,f2b}` — forwarded to seclog
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`
