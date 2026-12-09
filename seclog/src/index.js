@@ -23,7 +23,15 @@ if (!TOKEN || TOKEN.length < 16) {
   process.exit(1)
 }
 
-const db = openDb(path.join(STATE_DIR, 'security.db'))
+let db
+try {
+  db = openDb(path.join(STATE_DIR, 'security.db'))
+} catch (err) {
+  console.error(`ERROR: cannot open ${path.join(STATE_DIR, 'security.db')}: ${err.message}`)
+  console.error(`  The state directory (config/seclog-state on the host) must be writable for uid ${process.getuid()}.`)
+  console.error(`  Fix on the host: sudo chown -R ${process.getuid()}:${process.getgid()} config/seclog-state`)
+  process.exit(1)
+}
 const enricher = Enricher.fromEnv(env)
 let collector
 const rulesStore = new RulesStore(path.join(CONFIG_DIR, 'security-rules.yml'), {
