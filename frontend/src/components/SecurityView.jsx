@@ -6,17 +6,19 @@ import AlertDetail from './security/AlertDetail'
 import EventTable from './security/EventTable'
 import SourcesPanel from './security/SourcesPanel'
 import IpDetailModal from './security/IpDetailModal'
+import AlertSettings from './security/AlertSettings'
 
 // Deep links (from mails, P3) - only the hash is used, there is no router:
 //   #security              overview          #security/alert/<id>  alert detail
 //   #security/alerts       alert list        #security/events      events
 //   #security/sources      sources           #security/ip/<ip>     ip details
+//   #security/settings     mail alerting settings
 export function parseSecurityHash(hash) {
   const parts = String(hash || '').replace(/^#/, '').split('/')
   if (parts[0] !== 'security') return null
   if (parts[1] === 'alert' && /^\d+$/.test(parts[2] || '')) return { tab: 'alerts', alertId: Number(parts[2]) }
   if (parts[1] === 'ip' && parts[2]) return { tab: 'overview', ip: decodeURIComponent(parts[2]) }
-  if (['alerts', 'events', 'sources'].includes(parts[1])) return { tab: parts[1] }
+  if (['alerts', 'events', 'sources', 'settings'].includes(parts[1])) return { tab: parts[1] }
   return { tab: 'overview' }
 }
 
@@ -26,7 +28,7 @@ function toHash({ tab, alertId, ip }) {
   return tab === 'overview' ? '#security' : `#security/${tab}`
 }
 
-const TABS = [['overview', 'Overview'], ['alerts', 'Alerts'], ['events', 'Events'], ['sources', 'Sources']]
+const TABS = [['overview', 'Overview'], ['alerts', 'Alerts'], ['events', 'Events'], ['sources', 'Sources'], ['settings', 'Settings']]
 const RANGES = ['1h', '24h', '7d', '30d']
 
 export default function SecurityView({ token, onClose }) {
@@ -52,6 +54,7 @@ export default function SecurityView({ token, onClose }) {
 
   const unavailable = open.unavailable
   const openCount = open.data?.alerts?.length || 0
+  const mailFailing = open.data?.mail?.state === 'failing'
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-0 sm:p-4">
@@ -82,10 +85,16 @@ export default function SecurityView({ token, onClose }) {
                   className={`px-3 py-1.5 text-sm rounded-t whitespace-nowrap ${nav.tab === id
                     ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white font-medium'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'}`}>
-                  {label}{id === 'alerts' && openCount > 0 && ` (${openCount})`}
+                  {label}{id === 'alerts' && openCount > 0 && ` (${openCount})`}{id === 'settings' && mailFailing && ' ⚠'}
                 </button>
               ))}
             </div>
+            {mailFailing && nav.tab !== 'settings' && (
+              <button onClick={() => setNav({ tab: 'settings' })}
+                className="mx-4 mt-2 px-3 py-1.5 rounded bg-orange-50 dark:bg-orange-950/40 text-left text-xs text-orange-800 dark:text-orange-200">
+                ⚠ Mail delivery failing – alerts are not reaching your inbox. Check the SMTP settings (Settings tab).
+              </button>
+            )}
             <div className="overflow-y-auto flex-1">
               {nav.tab === 'overview' && <Overview token={token} range={range} onAlert={showAlert} onIp={showIp} onTab={go} />}
               {nav.tab === 'alerts' && !nav.alertId && <AlertList token={token} onAlert={showAlert} />}
@@ -95,6 +104,7 @@ export default function SecurityView({ token, onClose }) {
               )}
               {nav.tab === 'events' && <EventTable token={token} initial={eventFilter} onIp={showIp} />}
               {nav.tab === 'sources' && <SourcesPanel token={token} />}
+              {nav.tab === 'settings' && <AlertSettings token={token} onAlert={showAlert} />}
             </div>
           </>
         )}

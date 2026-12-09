@@ -151,8 +151,10 @@ put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone com
 The `seclog` container collects security-relevant logs, stores them as events in its own SQLite database
 and raises alerts by rules (concept and roadmap: `concepts/security-logging/`). Menu **Security**:
 overview (KPIs, timeline, open alerts, top IPs), alerts (detail report, acknowledge/resolve), events
-(filters, paging), sources (inputs, rules, fail2ban jails). A badge in the header shows open alerts.
-Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/events`, `#security/ip/<ip>`.
+(filters, paging), sources (inputs, rules, fail2ban jails), settings (mail alerting). A badge in the header
+shows open alerts and "Mail failing" when alert mails cannot be sent.
+Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/events`, `#security/ip/<ip>`,
+`#security/settings`.
 
 | Source | File (in the container) | Normalizer |
 |--------|-------------------------|------------|
@@ -175,6 +177,25 @@ the program name.
 | `SECLOG_NEXTCLOUD_LOGS` | Home Nextcloud log directory (optional)                                 |
 | `SECLOG_WAN_HOST`       | DynDNS name of the own connection: requests from that ip count as LAN (hairpin) |
 | `SECLOG_GID`            | Group that may read the log directories (default 1500 = `seclog`)       |
+
+**Mail alerting** uses the same SMTP account as the 2FA mails. A mail is only a pointer: severity, rule,
+summary, count, period and a link to the alert – never ips, user names or paths (those are only in the
+dashboard, behind login and 2FA). `high` and above are mailed at once, `medium` goes into the daily digest
+(07:30, also "alles ruhig" without alerts), `low`/`info` stay in the dashboard. Quiet hours, cooldown, an
+hourly limit with one summary mail, per-rule overrides and a test mail are in **Security → Settings**; the
+recipient can only be changed in `.env`. Failed mails are retried after 5, 15 and 60 minutes.
+
+| Variable                       | Default          | Purpose                                              |
+|--------------------------------|------------------|------------------------------------------------------|
+| `SEC_ALERT_EMAIL`              | `TWO_FA_EMAIL`   | Recipient(s), comma separated (not changeable in the UI) |
+| `SEC_DASHBOARD_URL`            | `https://ctrl.jean-claude.de` | Base url of the links in the mails      |
+| `SEC_ALERT_MIN_SEVERITY`       | `medium`         | Below: no mail                                       |
+| `SEC_ALERT_IMMEDIATE_SEVERITY` | `high`           | From here: mail at once, below: digest               |
+| `SEC_DIGEST_TIME`              | `07:30`          | Daily digest (local time), empty = none              |
+| `SEC_DIGEST_EMPTY`             | `true`           | Digest also without alerts                           |
+| `SEC_QUIET_HOURS`              | –                | e.g. `22:00-07:00`, only `critical` at once           |
+| `SEC_ALERT_COOLDOWN_MIN`       | `60`             | Same rule + group at most once per cooldown          |
+| `SEC_ALERT_MAX_PER_HOUR`       | `10`             | Storm protection                                     |
 
 Without the directory variables, `config/seclog-dev/*` is used (local testing, gitignored). The host side
 (proxy JSON log, fail2ban, journal export, FW-WATCH, status timer) is set up by `host/debian/install.sh` in
@@ -258,6 +279,9 @@ All endpoints require `Authorization: Basic <token>`.
 | `GET`    | `/api/security/ip/:ip`          | Everything about one IP    |
 | `GET`    | `/api/security/sources`         | Inputs, rules, fail2ban state |
 | `GET`    | `/api/security/f2b`             | fail2ban jail status       |
+| `GET`    | `/api/security/settings`        | Mail alerting settings, mail status |
+| `PUT`    | `/api/security/settings`        | Change thresholds / rule overrides (not the recipient) |
+| `POST`   | `/api/security/test-alert`      | Create a test alert and mail it at once (`{severity}`) |
 
 ## Security notes
 

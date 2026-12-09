@@ -10,16 +10,18 @@ export async function securityGet(token, path) {
   return body
 }
 
-export async function securityPost(token, path, data = {}) {
+export async function securityPost(token, path, data = {}, method = 'POST') {
   const res = await fetch(`api/security${path}`, {
-    method: 'POST',
+    method,
     headers: { Authorization: `Basic ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   })
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { status: res.status })
+  if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { status: res.status, fields: body.fields })
   return body
 }
+
+export const securityPut = (token, path, data) => securityPost(token, path, data, 'PUT')
 
 // GET with optional polling. path === null: nothing is loaded.
 export function useSecurityGet(token, path, { interval = 0 } = {}) {

@@ -63,7 +63,11 @@ deviations in `04-collector-und-regeln.md` "Umsetzung P2"). Pipeline: `inputs/ma
 (nginx-json, journal, nextcloud, secevent → SecEvent v1, UTC, `redact.js`) → `enrich.js` (ip_scope, own WAN ip)
 → `rules/classify.js` → `db.js` (`node:sqlite`, schema migrations via `user_version`) → `rules/detect.js`
 (threshold in memory, rebuilt by `collector.replay()` on start; absence) → `alerts.js` (one open alert per
-rule+group). `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
+rule+group) → `notifier.js` (every 15 s: mail decision via `decide()`, cooldown, hourly limit + storm mail,
+quiet hours, retries 5/15/60 min, daily digest; `mail_state` per alert). Mail texts only from `mailText.js`,
+which sees just severity/rule_id/summary/count/period/id – never title, ips, users or paths. Settings:
+`alertSettings.js` (defaults from `SEC_*` env, overrides in the `settings` table; recipient only via env).
+`mailer.js` is a copy of `backend/src/mailer.js` (also used by the 2FA mail) – keep both in sync. `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
 Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
 `{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.
 Rights separation: seclog mounts only log directories read-only plus `config/seclog` (ro) and
@@ -98,5 +102,5 @@ All endpoints require Basic auth. Prefix: `/api`
 - `GET /api/items/:id/status` — poll single item status
 - `POST /api/items/:id/action/:action` — trigger SSH action
 - `GET /api/auth/check` — validate credentials
-- `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve, ip, sources, f2b)
+- `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve, ip, sources, f2b, settings GET/PUT, test-alert)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`

@@ -52,4 +52,19 @@ function render(template, vars) {
   })
 }
 
-module.exports = { SEVERITIES, SEV_RANK, maxSeverity, parseDuration, formatDuration, toUtc, getField, render }
+// local wall clock in the container's time zone (TZ) -> { date: 'YYYY-MM-DD', hm: 'HH:MM', minutes }
+function localParts(ms, tz = process.env.TZ || undefined) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(ms)).map(p => [p.type, p.value]))
+  const hm = `${parts.hour}:${parts.minute}`
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hm, minutes: Number(parts.hour) * 60 + Number(parts.minute) }
+}
+
+// 'HH:MM' -> minutes since midnight (null if invalid)
+function hmToMinutes(hm) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hm || ''))
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+module.exports = { SEVERITIES, SEV_RANK, maxSeverity, parseDuration, formatDuration, toUtc, getField, render, localParts, hmToMinutes }

@@ -149,6 +149,24 @@ Fehlern stehen in der Übersicht des Dashboards.
 - **Test:** `POST /api/security/test-alert {severity: "high"}` bzw. der Button in den Einstellungen. Die
   Test-Mail hat dasselbe Format wie eine echte Sofort-Mail und verlinkt auf den Test-Alert.
 
+## Umsetzung P3 – Abweichungen und Präzisierungen
+
+| Thema | Umsetzung |
+|-------|-----------|
+| Ablauf | `seclog/src/notifier.js` prüft alle 15 s neue Alerts (`mail_state = pending`). Die Entscheidung ist die reine Funktion `decide()` (Ablaufdiagramm oben) |
+| `mail_state` | `pending`, `suppressed`, `digest`, `digested`, `quiet`, `cooldown`, `storm`, `sent`, `failed`, `off` (Mail nicht konfiguriert). Im Alert-Detail sichtbar |
+| Alte Alerts | Migration 2 setzt Alerts aus P2 auf `suppressed` – nach dem Update kommt keine Mailflut |
+| Eskalation | Steigt die Severity eines offenen Alerts (z. B. `medium` → `high`), der nur für den Digest vorgesehen war, wird er neu entschieden |
+| Ruhezeit | Alerts bekommen `quiet` und werden am Ende der Ruhezeit normal entschieden (Cooldown, Stundenlimit gelten dann) |
+| Sammelmail | Geht 2 min nach Erreichen des Stundenlimits raus und zählt die bis dahin gesammelten Alerts. Weitere Alerts in derselben Stunde bekommen `storm`, aber keine zweite Sammelmail; sie stehen im Digest. Einzelmails ab Ende der Pause wieder |
+| Cooldown | Gilt für einen neuen Alert mit gleicher `rule_id + group_key` (ein offener Alert wird ohnehin nur hochgezählt) |
+| Regel-Override | Ändert nur die Mail-Entscheidung, nicht die Severity des Alerts. „immer sofort“ überspringt MIN/IMMEDIATE, die Ruhezeit gilt trotzdem |
+| Digest | Erster Start nach der Digest-Zeit: erst am nächsten Tag. Schlägt der Versand fehl, neuer Versuch nach 15 min. Enthält zusätzlich „Neue Alerts“ und fehlgeschlagene Alert-Mails |
+| „Mailversand gestört“ | Ab dem ersten Fehlschlag (nicht erst nach den Retries), bis zum nächsten erfolgreichen Versand. `GET /alerts` liefert `mail.state`, der Header zeigt „Mail failing“ |
+| Test-Alert | `rule_id = test-alert`, wird sofort verschickt (ohne Schwellen, Ruhezeit, Limit), bleibt offen bis zum Schließen und zählt nicht ins Stundenlimit |
+| Scrub | `mailText.js` ersetzt zusätzlich alles, was wie eine IPv4/IPv6-Adresse aussieht, durch `[ip]` |
+| Einstellungen | Gespeichert werden nur Werte, die von `.env` abweichen – eine spätere `.env`-Änderung wirkt also für alles nicht Überschriebene |
+
 ## Zusätzliche Kanäle (später, optional)
 
 Das Konzept ist auf weitere Kanäle vorbereitet: `channels:` in den Einstellungen mit `email` als

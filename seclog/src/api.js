@@ -2,10 +2,11 @@
 
 const crypto = require('crypto')
 const express = require('express')
-const { rowToEvent } = require('./db')
+const { rowToEvent, getSetting, transaction } = require('./db')
 const { setStatus } = require('./alerts')
 const { readF2bStatus, bannedIn } = require('./f2bStatus')
 const { SEVERITIES, SEV_RANK, parseDuration } = require('./util')
+const { sourceStates: sourceStatesOf, isProblem } = require('./sources')
 
 const RANGES = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 }
 const IP_RE = /^[0-9a-fA-F:.]{2,45}$/
@@ -30,7 +31,7 @@ function parseAlert(row) {
 }
 
 // Internal API - only reachable inside dashboard_net, only via the dashboard backend.
-function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, now = () => Date.now() }) {
+function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings = null, notifier = null, collector = null, now = () => Date.now() }) {
   if (!token) throw new Error('SECLOG_API_TOKEN is not set')
   const app = express()
   app.disable('x-powered-by')
@@ -46,19 +47,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, now = () 
   const since = range => new Date(now() - (RANGES[range] || RANGES['24h'])).toISOString()
   const f2b = () => readF2bStatus(f2bPath, now())
 
-  function sourceStates() {
-    const absence = (rulesStore.rules?.detect || []).filter(r => r.active && r.type === 'absence').flatMap(r => r.sources)
-    return inputs.sources().map(s => {
-      const max = absence.find(a => a.app === s.app)?.maxSilenceMs || null
-      const silence = s.last_line_at ? now() - Date.parse(s.last_line_at) : null
-      let state = 'ok'
-      if (!s.present && !s.last_line_at) state = 'missing'
-      else if (!s.present) state = 'gone'
-      else if (max && (silence === null || silence > max)) state = 'silent'
-      else if (s.error) state = 'error'
-      return { ...s, max_silence_s: max ? max / 1000 : null, silence_s: silence === null ? null : Math.round(silence / 1000), state }
-    })
-  }
+  const sourceStates = () => sourceStatesOf({ inputs, rulesStore, now: now() })
 
   app.get('/stats', (req, res) => {
     const range = RANGES[req.query.range] ? req.query.range : '24h'
@@ -87,7 +76,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, now = () 
       top_ips: topIps, top_vhosts: topVhosts, top_events: topEvents,
       f2b: { state: status.state, bans_in_range: bans, banned_now: status.jails.reduce((s, j) => s + j.banned_ips.length, 0),
         log_only: status.jails.length > 0 && status.jails.every(j => j.log_only) },
-      sources: { total: sources.length, problems: sources.filter(s => s.state === 'silent' || s.state === 'error' || s.state === 'gone').length },
+      sources: { total: sources.length, problems: sources.filter(isProblem).length },
       rules_error: rulesStore.error,
     })
   })
@@ -143,7 +132,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, now = () 
     const rows = db.prepare(`SELECT * FROM alerts ${status === 'all' ? '' : 'WHERE status = ?'}
       ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, ${sevOrder} DESC, last_ts DESC LIMIT ?`)
       .all(...(status === 'all' ? [] : [status]), limit)
-    res.json({ available: true, alerts: rows.map(parseAlert) })
+    res.json({ available: true, alerts: rows.map(parseAlert), mail: mailState() })
   })
 
   app.get('/alerts/:id', (req, res) => {
@@ -207,6 +196,58 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, now = () 
   })
 
   app.get('/f2b', (req, res) => res.json({ available: true, ...f2b() }))
+
+  // --- mail alerting settings (P3) ---
+  function mailState() {
+    if (!settings) return { state: 'off' }
+    if (!settings.mailEnabled) return { state: 'off' }
+    const s = notifier ? notifier.status() : { state: 'unknown' }
+    return { state: s.state, last_error_at: s.last_error_at || null }
+  }
+
+  function alertingRules() {
+    const r = rulesStore.rules
+    if (!r) return []
+    return [
+      ...r.classify.filter(c => c.alert).map(c => ({ id: c.id, type: 'classify', severity: c.set?.severity || null, active: true, summary: c.summary })),
+      ...r.detect.map(d => ({ id: d.id, type: d.type, severity: d.severity || null, active: d.active !== false, summary: d.summary })),
+    ]
+  }
+
+  function settingsView() {
+    return {
+      available: true, ...settings.view(), rules: alertingRules(),
+      mail_status: notifier ? notifier.status() : null,
+      storm: notifier ? notifier.storm() : null,
+      digest: getSetting(db, 'digest_state', null),
+    }
+  }
+
+  app.get('/settings', (req, res) => {
+    if (!settings) return res.status(404).json({ error: 'not found' })
+    res.json(settingsView())
+  })
+
+  app.put('/settings', (req, res) => {
+    if (!settings) return res.status(404).json({ error: 'not found' })
+    const by = String(req.get('x-acting-user') || 'dashboard').slice(0, 64)
+    const r = settings.update(req.body, alertingRules().map(x => x.id))
+    if (r.errors) return res.status(400).json({ error: 'invalid settings', fields: r.errors })
+    if (r.changes.length && collector) {
+      transaction(db, () => collector.internalEvent('admin.change', 'low', `Alarm-Einstellungen geändert: ${r.changes.join('; ')}`,
+        { component: 'alerting', changes: r.changes }, { user: by }))
+    }
+    res.json({ ...settingsView(), changes: r.changes })
+  })
+
+  app.post('/test-alert', async (req, res) => {
+    if (!notifier) return res.status(404).json({ error: 'not found' })
+    const severity = SEVERITIES.includes(req.body?.severity) ? req.body.severity : 'high'
+    const by = String(req.get('x-acting-user') || 'dashboard').slice(0, 64)
+    const r = await notifier.testAlert(severity, by)
+    if (r.error && r.code) return res.status(r.code).json({ error: r.error })
+    res.json(r)
+  })
 
   app.use((req, res) => res.status(404).json({ error: 'not found' }))
   return app

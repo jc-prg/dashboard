@@ -10,6 +10,9 @@ const { InputManager, loadInputs } = require('./inputs/manager')
 const { readF2bStatus, diffBans } = require('./f2bStatus')
 const { Maintenance } = require('./maintenance')
 const { createApi } = require('./api')
+const { AlertSettings } = require('./alertSettings')
+const { Notifier } = require('./notifier')
+const { sendMail } = require('./mailer')
 
 const env = process.env
 const PORT = parseInt(env.PORT || '3002', 10)
@@ -63,6 +66,11 @@ const maintenance = new Maintenance({
   },
 })
 
+const settings = new AlertSettings(db, env)
+const notifier = new Notifier({ db, settings, collector, inputs, rulesStore, send: mail => sendMail(mail, env) })
+if (settings.mailEnabled) console.log(`[seclog] mail alerting to ${settings.env.recipients.length} recipient(s), links to ${settings.env.dashboard_url}`)
+else console.log('[seclog] mail alerting off (SMTP_HOST and SEC_ALERT_EMAIL / TWO_FA_EMAIL needed)')
+
 enricher.start()
 rulesStore.start()
 inputs.start()
@@ -82,8 +90,10 @@ function minutely() {
 }
 setTimeout(minutely, 15 * 1000)
 setInterval(minutely, 60 * 1000)
+// mail decisions, retries, storm mail, digest (a new high alert is mailed within ~15 s)
+setInterval(() => notifier.tick(), 15 * 1000)
 
-const app = createApi({ token: TOKEN, db, inputs, rulesStore, enricher, f2bPath: F2B_STATUS })
+const app = createApi({ token: TOKEN, db, inputs, rulesStore, enricher, f2bPath: F2B_STATUS, settings, notifier, collector })
 app.listen(PORT, () => {
   console.log(`seclog listening on port ${PORT}`)
   for (const s of inputs.sources()) console.log(`  input ${s.path} (${s.normalizer}, ${s.app}): ${s.present ? `present, ${s.lines} lines read` : 'not found (yet)'}`)

@@ -93,10 +93,10 @@ class Collector {
     this.internalEvent('seclog.error', 'low', `${errors} invalid line(s) in ${input.path}: ${lastError}`, { input: input.path })
   }
 
-  internalEvent(event, severity, msg, data = {}) {
+  internalEvent(event, severity, msg, data = {}, extra = {}) {
     return this.ingest({
       v: 1, ts: new Date(this.now()).toISOString(), source: 'seclog', host: this.host, app: 'seclog',
-      event, severity, msg: String(msg).slice(0, 512), tags: [], data,
+      event, severity, msg: String(msg).slice(0, 512), tags: [], data, ...extra,
     })
   }
 

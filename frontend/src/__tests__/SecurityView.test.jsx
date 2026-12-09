@@ -26,6 +26,13 @@ const responses = {
     top_ips: [{ ip: '203.0.113.7', ip_scope: 'wan', n: 5, banned: [] }], top_vhosts: [], top_events: [],
     f2b: { state: 'ok', bans_in_range: 2, banned_now: 1, log_only: true }, sources: { total: 3, problems: 0 }, rules_error: null,
   },
+  '/settings': {
+    available: true, recipients: ['alerts@example.com'], dashboard_url: 'https://ctrl.example.com', smtp_configured: true, mail_enabled: true,
+    values: { min_severity: 'medium', immediate_severity: 'high', digest_time: '07:30', digest_empty: true, quiet_hours: '', cooldown_min: 60, max_per_hour: 10 },
+    defaults: {}, overridden: [], rule_overrides: {}, mail_status: { state: 'ok', last_ok_at: '2026-12-09T12:00:00Z' }, digest: null,
+    rules: [{ id: 'scan-burst', type: 'threshold', severity: 'low', active: true, summary: 'Scan-Welle' }],
+  },
+  '/test-alert': { alert_id: 42, sent: true, error: null },
   '/timeline': { available: true, bucket: '1h', buckets: [{ t: '2026-12-09T12:00:00Z', info: 0, low: 5, medium: 1, high: 0, critical: 0 }] },
 }
 
@@ -48,6 +55,7 @@ describe('parseSecurityHash', () => {
     ['#security/alerts', { tab: 'alerts' }],
     ['#security/alert/12', { tab: 'alerts', alertId: 12 }],
     ['#security/ip/203.0.113.7', { tab: 'overview', ip: '203.0.113.7' }],
+    ['#security/settings', { tab: 'settings' }],
     ['#security/whatever', { tab: 'overview' }],
     ['#other', null],
     ['', null],
@@ -126,7 +134,43 @@ describe('SecurityView', () => {
   })
 })
 
+describe('AlertSettings', () => {
+  it('shows the recipient read-only, saves changed values and rule overrides via PUT', async () => {
+    window.history.replaceState(null, '', '/#security/settings')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    expect(await screen.findByText('alerts@example.com')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /recipient/i })).toBeNull()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Quiet hours' }), '22:00-07:00')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mail mode scan-burst' }), 'never')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('api/security/settings', expect.objectContaining({ method: 'PUT' })))
+    const body = JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === 'PUT')[1].body)
+    expect(body.values.quiet_hours).toBe('22:00-07:00')
+    expect(body.rule_overrides).toEqual({ 'scan-burst': { mode: 'never' } })
+    expect(body).not.toHaveProperty('recipients')
+  })
+
+  it('test mail button posts the severity and links the test alert', async () => {
+    window.history.replaceState(null, '', '/#security/settings')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Send test mail' }))
+    expect(await screen.findByRole('button', { name: 'test alert #42' })).toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledWith('api/security/test-alert', expect.objectContaining({ method: 'POST', body: JSON.stringify({ severity: 'high' }) }))
+  })
+})
+
 describe('SecurityBadge', () => {
+  it('warns when the alert mails fail, even without open alerts', async () => {
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [], mail: { state: 'failing' } } })
+    const onClick = vi.fn()
+    render(<SecurityBadge token="t" onClick={onClick} />)
+    await userEvent.click(await screen.findByRole('button', { name: /Mail failing/ }))
+    expect(window.location.hash).toBe('#security/settings')
+    expect(onClick).toHaveBeenCalled()
+  })
+
   it('shows the number of open alerts and the highest severity', async () => {
     mockFetch({ '/alerts?status=open': { available: true, alerts: [alert, { ...alert, id: 8, severity: 'high' }] } })
     render(<SecurityBadge token="t" onClick={() => {}} />)

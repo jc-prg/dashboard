@@ -1,9 +1,10 @@
 'use strict'
 
-const { maxSeverity, render } = require('./util')
+const { maxSeverity, render, SEV_RANK } = require('./util')
 const { SUMMARY_PLACEHOLDERS } = require('./rules/loader')
 
 const MAX_SAMPLES = 50
+const ESCALATE_FROM = ['digest', 'digested', 'suppressed', 'cooldown', 'storm']
 
 function mergeSamples(existing, add) {
   const ids = [...existing, ...add.filter(id => !existing.includes(id))]
@@ -24,10 +25,13 @@ function raiseAlert(db, { ruleId, groupKey, severity, title, summary, ts, eventI
   const open = db.prepare("SELECT * FROM alerts WHERE rule_id = ? AND group_key = ? AND status = 'open'").get(ruleId, groupKey)
   if (open) {
     const samples = mergeSamples(JSON.parse(open.event_ids || '[]'), eventIds)
-    db.prepare(`UPDATE alerts SET count = ?, last_ts = ?, severity = ?, title = ?, event_ids = ? WHERE id = ?`).run(
+    const newSeverity = maxSeverity(open.severity, severity)
+    // escalation: an alert that was only meant for the digest is decided again with the higher severity
+    const remail = SEV_RANK[newSeverity] > SEV_RANK[open.severity] && ESCALATE_FROM.includes(open.mail_state)
+    db.prepare(`UPDATE alerts SET count = ?, last_ts = ?, severity = ?, title = ?, event_ids = ?${remail ? ", mail_state = 'pending'" : ''} WHERE id = ?`).run(
       increment ? open.count + 1 : Math.max(open.count, count),   // count: the caller's new total
       ts > open.last_ts ? ts : open.last_ts,
-      maxSeverity(open.severity, severity),
+      newSeverity,
       title,
       JSON.stringify(samples),
       open.id,

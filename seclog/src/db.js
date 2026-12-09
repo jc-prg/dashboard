@@ -44,6 +44,16 @@ const MIGRATIONS = [
                         errors INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
   `,
+  // 2: P3 mail alerting. Alerts from before P3 are not mailed afterwards.
+  `
+  ALTER TABLE alerts ADD COLUMN mail_sent_at TEXT;
+  ALTER TABLE alerts ADD COLUMN mail_attempts INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE alerts ADD COLUMN mail_next_at TEXT;
+  ALTER TABLE alerts ADD COLUMN mail_error TEXT;
+  UPDATE alerts SET mail_state = 'suppressed' WHERE mail_state = 'pending';
+  CREATE INDEX al_mail ON alerts(mail_state);
+  CREATE INDEX al_mail_sent ON alerts(mail_sent_at) WHERE mail_sent_at IS NOT NULL;
+  `,
 ]
 
 function migrate(db) {

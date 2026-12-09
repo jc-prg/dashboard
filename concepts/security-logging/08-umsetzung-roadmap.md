@@ -102,13 +102,18 @@ getestet (nftables-Datei lädt idempotent).
 ## P3 – Mail-Alerting (Zusammenfassung + Link)
 
 **Aufgaben**
-- [ ] `mailer.js` aus `backend/src/twoFactor.js` extrahieren. 2FA-Versand darauf umstellen und Tests anpassen
-- [ ] seclog: Entscheidung Sofort/Digest/Unterdrücken, Cooldown, Stundenlimit, Ruhezeit, Retries
-- [ ] `mailText.js`: Mails nur aus `severity`, `rule_id`, `summary`, `count`, Zeitraum und Link
-- [ ] Loader: `summary` mit unerlaubten Platzhaltern ablehnen
-- [ ] Digest-Scheduler inklusive „Alles ruhig“-Mail
-- [ ] UI: Tab „Einstellungen“ mit Test-Mail-Button, Regel-Overrides, Empfänger nur als Anzeige
-- [ ] `summary`- und `advice`-Texte für alle Startregeln
+- [x] `mailer.js` aus `backend/src/twoFactor.js` extrahieren. 2FA-Versand darauf umstellen und Tests anpassen
+- [x] seclog: Entscheidung Sofort/Digest/Unterdrücken, Cooldown, Stundenlimit, Ruhezeit, Retries
+- [x] `mailText.js`: Mails nur aus `severity`, `rule_id`, `summary`, `count`, Zeitraum und Link
+- [x] Loader: `summary` mit unerlaubten Platzhaltern ablehnen
+- [x] Digest-Scheduler inklusive „Alles ruhig“-Mail
+- [x] UI: Tab „Einstellungen“ mit Test-Mail-Button, Regel-Overrides, Empfänger nur als Anzeige
+- [x] `summary`- und `advice`-Texte für alle Startregeln
+
+Umgesetzt 2026-12-09 (seclog 0.3.0), Abweichungen in [05](05-alerting.md) „Umsetzung P3“. Lokal geprüft mit
+Mailpit statt SMTP: Test-Mail, echter `high`-Alert (SSH aus dem WAN) binnen 15 s ohne IP/Benutzer/Key in der
+Mail, falsche SMTP-Daten → `mail_state=failed` und „Mail failing“. Offen auf .41: Stichprobe im echten Postfach,
+`SEC_DASHBOARD_URL` setzen, Link nach Login + 2FA prüfen.
 
 **Akzeptanz**
 - Test-Alert `high` kommt binnen 1 min als Mail an. Der Link öffnet nach Login und 2FA genau diesen Alert

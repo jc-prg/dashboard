@@ -21,11 +21,14 @@ const ROUTES = [
   ['get', '/ip/:ip'],
   ['get', '/sources'],
   ['get', '/f2b'],
+  ['get', '/settings'],
+  ['put', '/settings'],
+  ['post', '/test-alert'],
 ]
 
 // GETs answer 200 {available:false} while seclog is down: the Security view polls them, and every
 // status >= 400 counts towards apiLimiter (skipSuccessfulRequests) - a seclog outage must not lock
-// out the dashboard. POSTs are user actions and get a real 503.
+// out the dashboard. POST/PUT are user actions and get a real 503.
 function unavailable(req, res, reason) {
   if (req.method === 'GET') return res.json({ available: false, reason })
   return res.status(503).json({ error: 'seclog unavailable', reason })
@@ -35,7 +38,7 @@ for (const [method, path] of ROUTES) {
   router[method](path, async (req, res) => {
     if (!TOKEN) return unavailable(req, res, 'SECLOG_API_TOKEN not configured')
     const url = SECLOG_URL + req.originalUrl.replace(/^\/api\/security/, '')
-    const isPost = req.method === 'POST'
+    const hasBody = req.method === 'POST' || req.method === 'PUT'
     let r
     try {
       r = await fetch(url, {
@@ -43,10 +46,10 @@ for (const [method, path] of ROUTES) {
         headers: {
           Authorization: `Bearer ${TOKEN}`,
           Accept: 'application/json',
-          ...(isPost ? { 'Content-Type': 'application/json' } : {}),
+          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
           'X-Acting-User': String(req.auth?.user || 'dashboard'),
         },
-        body: isPost ? JSON.stringify(req.body ?? {}) : undefined,
+        body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       })
     } catch {

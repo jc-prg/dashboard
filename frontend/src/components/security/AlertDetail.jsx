@@ -4,6 +4,12 @@ import { SeverityBadge, IpLink, formatTime, CopyButton, Empty } from './format'
 
 // Detailed report of one alert - target of the mail link (#security/alert/<id>). The mail only
 // carries a summary, so this page shows everything needed for a decision.
+const MAIL_STATES = {
+  pending: 'pending', suppressed: 'not mailed (below threshold or rule muted)', digest: 'waits for the daily digest',
+  digested: 'in the daily digest', quiet: 'held back (quiet hours)', cooldown: 'not mailed (cooldown)',
+  storm: 'in the storm summary mail', sent: 'sent', failed: 'failed', off: 'mail alerting off',
+}
+
 // Filter for the Events tab: the alert's time window plus its ip (or user) when there is exactly one.
 // The alert's severity comes from the detect rule - the single events usually have a lower one.
 export function alertEventFilter(alert, ips = [], users = []) {
@@ -57,6 +63,12 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
           Alert #{alert.id} · rule <code>{alert.rule_id}</code>{rule?.threshold && ` (≥ ${rule.threshold.count} in ${rule.threshold.window})`} ·
           {' '}{formatTime(alert.first_ts)} – {formatTime(alert.last_ts)} · {alert.count} hit{alert.count === 1 ? '' : 's'} ·
           {' '}status: <strong>{alert.status}</strong>{alert.acked_by && ` by ${alert.acked_by} (${formatTime(alert.acked_at, { seconds: false })})`}
+        </p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Mail: <strong>{MAIL_STATES[alert.mail_state] || alert.mail_state}</strong>
+          {alert.mail_sent_at && ` (${formatTime(alert.mail_sent_at, { seconds: false })})`}
+          {alert.mail_state === 'failed' && alert.mail_error && <span className="text-red-600 dark:text-red-400"> – {alert.mail_error}</span>}
+          {alert.mail_state === 'failed' && alert.mail_next_at && ` – next attempt ${formatTime(alert.mail_next_at, { seconds: false })}`}
         </p>
         {alert.note && <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Note: {alert.note}</p>}
         <p className="mt-1 text-xs text-gray-400">Mail text: “{alert.summary}”</p>

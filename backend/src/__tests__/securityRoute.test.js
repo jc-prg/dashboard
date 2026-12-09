@@ -73,6 +73,18 @@ describe('/api/security proxy', () => {
     expect(opts.headers['X-Acting-User']).toBe('jean')
   })
 
+  it('forwards PUT /settings and POST /test-alert with JSON body', async () => {
+    const api = express()
+    api.use(express.json())
+    api.use('/api/security', (load({ token: 'tok' }), require('../routes/security')))
+    global.fetch.mockReturnValue(reply(200, { ok: true }))
+    await request(api).put('/api/security/settings').send({ values: { cooldown_min: 30 } }).expect(200)
+    await request(api).post('/api/security/test-alert').send({ severity: 'high' }).expect(200)
+    const [[url1, put], [url2, post]] = global.fetch.mock.calls
+    expect([url1, put.method, JSON.parse(put.body)]).toEqual([`${SECLOG}/settings`, 'PUT', { values: { cooldown_min: 30 } }])
+    expect([url2, post.method, post.headers['Content-Type']]).toEqual([`${SECLOG}/test-alert`, 'POST', 'application/json'])
+  })
+
   it('answers 503 for POSTs when seclog is down, 404 for non-numeric alert ids', async () => {
     const api = load({ token: 'tok' })
     global.fetch.mockRejectedValue(new TypeError('fetch failed'))
