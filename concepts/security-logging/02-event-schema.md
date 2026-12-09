@@ -16,7 +16,7 @@ fail2ban). Gespeichert wird **eine Zeile pro Event (JSON Lines, UTF-8)**.
 | `event` | string | ✔ | Event-Typ aus dem Katalog unten (`bereich.aktion`) |
 | `severity` | string | ✔ | `info` · `low` · `medium` · `high` · `critical`. Bei Apps ein **Vorschlag**, Regeln dürfen ihn anheben |
 | `src_ip` | string | (✔) | Echte Client-IP. Bei Web-Events Pflicht |
-| `user` | string | | Benutzername bzw. Login-Versuch. **Nie** das Passwort |
+| `user` | string | | Benutzername bzw. Login-Versuch. **Nie** das Passwort, auch kein falsches (Einordnung stattdessen: siehe „Zusatzfelder für `auth.failed`“) |
 | `vhost` | string | | Angefragter Host, z. B. `todo.jean-claude.de` |
 | `method` | string | | HTTP-Methode |
 | `path` | string | | Pfad **ohne Query-String** (Tokens!), sensible Segmente geschwärzt (siehe unten) |
@@ -71,6 +71,34 @@ nachgetragen werden, damit Regeln und Filter sie kennen.
 | `critical` | Hinweis auf Kompromittierung | neuer Admin-User außerhalb Wartung, Log-Quelle gelöscht/verstummt + Login, sudo von unbekanntem User | **Sofort-Mail, auch in Ruhezeit** |
 
 Die Zuordnung „Stufe → Reaktion“ ist einstellbar, siehe [05-alerting.md](05-alerting.md).
+
+## Zusatzfelder für `auth.failed` (Passwort-Einordnung)
+
+Das eingegebene Passwort wird **nie** gespeichert, auch nicht bei Fehlversuchen. Fehlversuche sind oft
+Tippfehler des echten Passworts oder Passwörter anderer Dienste. Damit trotzdem erkennbar ist, ob ein
+Angreifer mit Wortliste probiert oder der Besitzer sich vertippt hat, ordnet die App den Versuch ein und
+schreibt nur das Ergebnis in `data`. Alle Felder sind optional. Apps, die das echte Passwort nicht
+vergleichen können (z. B. Benutzerkonten mit Hash), lassen `near_miss` weg.
+
+| Feld | Typ | Beschreibung |
+|------|-----|--------------|
+| `data.pw_class` | string | `near_miss`: höchstens 2 Zeichen Abstand (Levenshtein) zum echten Passwort, wahrscheinlich ein Tippfehler · `common`: steht in einer öffentlichen Liste häufiger Passwörter, also Wortliste oder Brute-Force · `other`: alles andere · `empty`: leer oder fehlt |
+| `data.pw_len` | int | Länge des Versuchs. Bei `near_miss` **weggelassen**, weil sie die Länge des echten Passworts verraten würde |
+| `data.pw_common` | string | Nur bei `common`: der Listeneintrag in Kleinbuchstaben (z. B. `"admin123"`). Öffentliche Wortlisten-Passwörter sind kein Geheimnis |
+
+Prüfreihenfolge: `empty` → `near_miss` → `common` → `other`. `near_miss` hat Vorrang, damit ein echtes
+Passwort, das zufällig auf der Liste steht, nicht über `pw_common` im Klartext landet.
+
+Ideen für Regeln: Mehrere `common` von einer IP deuten auf eine Wortliste hin (`medium`). Ein
+`near_miss` aus dem WAN von einer unbekannten IP deutet darauf hin, dass jemand das Passwort ungefähr
+kennt (`high`).
+
+Beispiel:
+```json
+{"v":1,"ts":"2026-12-09T19:51:10.204Z","source":"app","host":"srv41","app":"kanban",
+ "event":"auth.failed","severity":"low","src_ip":"198.51.100.23","user":"app","status":401,
+ "msg":"invalid password","data":{"consecutive":2,"pw_class":"common","pw_len":8,"pw_common":"admin123"}}
+```
 
 ## Beispiele
 
