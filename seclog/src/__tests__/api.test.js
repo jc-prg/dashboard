@@ -41,6 +41,15 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 describe('seclog API', () => {
+  it('filters app and event by prefix, case-insensitive', async () => {
+    const events = async q => (await request(app).get(`/events?${q}`).set(auth).expect(200)).body.events.map(e => `${e.app}/${e.event}`)
+    expect(new Set(await events('event=auth'))).toEqual(new Set(['todo/auth.failed']))
+    expect(await events('event=HTTP.')).toEqual(['proxy/http.scan'])
+    expect(new Set(await events('app=to'))).toEqual(new Set(['todo/auth.failed']))
+    expect(await events('app=todo&event=http')).toEqual([])
+    expect(await events('event=auth.failed.x')).toEqual([])
+  })
+
   it('filters events by ip_scope (comma list, unknown values ignored)', async () => {
     const { insertEvent } = require('../db')
     insertEvent(db, { ts: new Date(NOW).toISOString(), received_at: 'x', event: 'x.lan', severity: 'info', src_ip: '172.18.0.5', ip_scope: 'lan' })

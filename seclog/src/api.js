@@ -114,7 +114,11 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
       if (list.length) add(`severity IN (${list.map(() => '?').join(',')})`, ...list)
     }
     if (req.query.min_severity && req.query.min_severity in SEV_RANK) add(`${sevOrder} >= ?`, SEV_RANK[req.query.min_severity])
-    for (const f of ['app', 'event', 'src_ip', 'request_id', 'source']) if (req.query[f]) add(`${f} = ?`, String(req.query[f]))
+    // app and event: prefix match, case-insensitive ("http." -> all http events, "next" -> nextcloud-home)
+    for (const f of ['app', 'event']) {
+      if (req.query[f]) { const v = String(req.query[f]); add(`lower(substr(${f}, 1, ?)) = lower(?)`, v.length, v) }
+    }
+    for (const f of ['src_ip', 'request_id', 'source']) if (req.query[f]) add(`${f} = ?`, String(req.query[f]))
     if (req.query.ip_scope) {
       const list = String(req.query.ip_scope).split(',').filter(x => IP_SCOPES.includes(x))
       if (list.length) add(`ip_scope IN (${list.map(() => '?').join(',')})`, ...list)

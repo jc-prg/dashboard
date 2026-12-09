@@ -124,8 +124,8 @@ export default function EventTable({ token, initial = {}, onIp }) {
           <option value="">all severities</option>
           {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <input aria-label="App" placeholder="app" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
-        <input aria-label="Event" placeholder="event (e.g. http.scan)" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
+        <input aria-label="Event" placeholder="event (e.g. http.)" title="Event name or its beginning, e.g. auth. or http.scan" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
+        <input aria-label="App" placeholder="app" title="App name or its beginning" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
         <IpFilter value={filters.src_ip} onChange={v => set('src_ip', v)} />
         <input aria-label="Search" placeholder="search path, user, message…" value={filters.q} onChange={e => set('q', e.target.value)} className={`${input} flex-1 min-w-[10rem]`} />
       </div>
