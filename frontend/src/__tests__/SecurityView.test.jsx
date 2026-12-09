@@ -155,6 +155,15 @@ describe('SecurityView', () => {
     await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('/events?') && u.includes('severity=high'))).toBe(true))
   })
 
+  it('severity ">= medium" asks the api for min_severity', async () => {
+    window.history.replaceState(null, '', '/#security/events')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await screen.findByText('auth.failed')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Severity' }), '>=medium')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('min_severity=medium') && !/[?&]severity=/.test(u))).toBe(true))
+  })
+
   it('shows "seclog not reachable" when the backend reports it unavailable', async () => {
     mockFetch({ '/alerts?status=open': { available: false, reason: 'seclog not reachable' } })
     render(<SecurityView token="t" onClose={() => {}} />)

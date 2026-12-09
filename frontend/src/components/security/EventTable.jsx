@@ -23,6 +23,7 @@ function query(filters, cursor) {
   const p = new URLSearchParams()
   for (const [k, v] of Object.entries(filters)) {
     if (!v) continue
+    if (k === 'severity' && v.startsWith('>=')) { p.set('min_severity', v.slice(2)); continue }
     if (k === 'src_ip') {
       const kw = ipKeyword(v)
       if (kw) p.set('ip_scope', IP_KEYWORDS[kw])
@@ -123,6 +124,9 @@ export default function EventTable({ token, initial = {}, onIp }) {
         <select aria-label="Severity" value={filters.severity} onChange={e => set('severity', e.target.value)} className={input}>
           <option value="">all severities</option>
           {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
+          <optgroup label="at least">
+            {['low', 'medium', 'high'].map(s => <option key={`>=${s}`} value={`>=${s}`}>≥ {s}</option>)}
+          </optgroup>
         </select>
         <input aria-label="Event" placeholder="event (e.g. http.)" title="Event name or its beginning, e.g. auth. or http.scan" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
         <input aria-label="App" placeholder="app" title="App name or its beginning" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
