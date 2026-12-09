@@ -250,7 +250,7 @@ function validateStorageWarnings(form) {
   return null
 }
 
-const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.'], ['monitoring', 'Monitoring']]
+const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.'], ['monitoring', 'Monitoring'], ['security', 'Security']]
 
 const MONITORING_ERROR_KEYS = [
   'mgmtCheckInterval', 'mgmtCpuWarning', 'mgmtMemoryWarning', 'mgmtStorageWarnings', 'mgmtStorageMonitoring',
@@ -261,6 +261,7 @@ const MONITORING_ERROR_KEYS = [
 // Sheet that shows the field of an error key
 function tabOfErrorKey(key) {
   if (MONITORING_ERROR_KEYS.includes(key)) return 'monitoring'
+  if (key === 'securitySources' || key === 'security_sources') return 'security'
   return key.startsWith('mgmt') || key.startsWith('management') ? 'mgmt' : 'main'
 }
 
@@ -799,11 +800,6 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
             </Field>
           )}
 
-          <Field label="Security log sources">
-            <SecuritySourcesField token={token} value={form.securitySources} onChange={v => set('securitySources', v)}
-              error={err('securitySources') || serverErrors.security_sources} inputClassName={inputClass(err('securitySources') || serverErrors.security_sources)} />
-          </Field>
-
           <Field label="Description">
             <textarea
               className={`${inputClass(false)} resize-none`}
@@ -1126,6 +1122,16 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               onChange={rows => set('mgmtStorageMonitoring', rows)}
               error={errors.mgmtStorageMonitoring || serverErrors['management.storage_monitoring']}
             />
+          </div>
+          )}
+
+          {/* Security sheet: sources of the security logging */}
+          {tab === 'security' && (
+          <div className="flex flex-col gap-4">
+            <Field label="Security log sources">
+              <SecuritySourcesField token={token} value={form.securitySources} onChange={v => set('securitySources', v)}
+                error={err('securitySources') || serverErrors.security_sources} inputClassName={inputClass(err('securitySources') || serverErrors.security_sources)} />
+            </Field>
           </div>
           )}
         </form>
