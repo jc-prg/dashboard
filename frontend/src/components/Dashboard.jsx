@@ -9,6 +9,7 @@ import FilterMenu from './FilterMenu'
 import HeaderMenu from './HeaderMenu'
 import ItemFormModal from './ItemFormModal'
 import AuditLogModal from './AuditLogModal'
+import SecurityView from './SecurityView'
 import ComposeView from './ComposeView'
 import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
@@ -22,6 +23,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   const [detailsItem, setDetailsItem] = useState(null)
   const [itemDetailsItem, setItemDetailsItem] = useState(null)
   const [showLog, setShowLog] = useState(false)
+  const [showSecurity, setShowSecurity] = useState(false)
   const [showCompose, setShowCompose] = useState(false)
   const [importError, setImportError] = useState(null)
   const importInputRef = useRef(null)
@@ -111,6 +113,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
             onRefreshStatus={refresh}
             onShowCompose={() => setShowCompose(true)}
             onShowLog={() => setShowLog(true)}
+            onShowSecurity={() => setShowSecurity(true)}
             onExport={exportConfig}
             onImport={() => importInputRef.current?.click()}
             onLogout={onLogout}
@@ -214,6 +217,10 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
 
       {showLog && (
         <AuditLogModal token={token} onClose={() => setShowLog(false)} />
+      )}
+
+      {showSecurity && (
+        <SecurityView token={token} onClose={() => setShowSecurity(false)} />
       )}
     </div>
   )

@@ -33,6 +33,33 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - SMTP_FROM=${SMTP_FROM:-}
+      # Security logging: internal API of the seclog container (forwarded as /api/security/*)
+      - SECLOG_URL=http://seclog:3002
+      - SECLOG_API_TOKEN=${SECLOG_API_TOKEN:-}
+    networks:
+      - dashboard
+
+  # Security log collector (concept: concepts/security-logging). Reads logs read-only, keeps
+  # the data in memory (P1) and answers only the backend - no published port, no secrets.
+  seclog:
+    build: ./seclog
+    restart: always
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # read access to the log directories (root:seclog, mode 2750) - see .env.example
+    group_add:
+      - "${SECLOG_GID:-1500}"
+    volumes:
+      # proxy security log (access.json)
+      - ${SECLOG_PROXY_LOGS:-./config/seclog-dev/proxy-log}:/logs/proxy:ro
+      # host exports (f2b-status.json)
+      - ${SECLOG_HOST_LOGS:-./config/seclog-dev/host}:/logs/host:ro
+    environment:
+      - PORT=3002
+      - SECLOG_API_TOKEN=${SECLOG_API_TOKEN:-}
     networks:
       - dashboard
 
@@ -46,6 +73,9 @@ services:
       # TLS: place cert.pem + key.pem here to enable HTTPS automatically.
       # Leave the directory empty to run HTTP only (suitable behind a TLS-terminating proxy).
       - ./config/certs:/etc/nginx/certs:ro
+    environment:
+      # IP/CIDR of the reverse proxy in front of the dashboard (see .env.example)
+      - TRUSTED_PROXY_CIDR=${TRUSTED_PROXY_CIDR:-}
     depends_on:
       - backend
     networks:

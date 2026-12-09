@@ -12,6 +12,7 @@ const { startWarningScheduler } = require('./serverDetails')
 const authRouter = require('./routes/auth')
 const itemsRouter = require('./routes/items')
 const actionsRouter = require('./routes/actions')
+const securityRouter = require('./routes/security')
 const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
 const { refreshAllIcons, pruneIcons } = require('./icons')
@@ -62,7 +63,10 @@ const twoFaSendLimiter = rateLimit({
 })
 
 const app = express()
-app.set('trust proxy', 1) // trust only the nearest proxy (nginx); prevents X-Forwarded-For spoofing
+// Trust only the nearest proxy (the frontend nginx). It resolves the real client ip itself
+// (TRUSTED_PROXY_CIDR) and sends exactly one X-Forwarded-For value — do not raise this to 2,
+// that would let LAN clients calling the frontend directly spoof their ip (e.g. loopback → no 2FA).
+app.set('trust proxy', 1)
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 
@@ -74,6 +78,7 @@ app.use(twoFactorMiddleware()) // 4. 2FA check — skips /api/auth/2fa/* automat
 app.use('/api/auth', authRouter)
 app.use('/api/items', itemsRouter)
 app.use('/api/items', actionsRouter)
+app.use('/api/security', securityRouter) // security logging, forwarded to seclog
 
 app.get('/api/audit-log', (req, res) => {
   res.json(getLog())
