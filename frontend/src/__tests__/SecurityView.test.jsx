@@ -1,65 +1,130 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import SecurityView from '../components/SecurityView'
+import SecurityView, { parseSecurityHash } from '../components/SecurityView'
+import SecurityBadge from '../components/SecurityBadge'
 
-const stats = {
-  available: true,
-  proxy: {
-    file: { path: '/logs/proxy/access.json', present: true, size: 100, rotations: 0, error: null },
-    since: '2026-12-09T13:00:00Z', lines: 2, parse_errors: 0,
-    by_status_class: { '2xx': 1, '3xx': 0, '4xx': 1, '5xx': 0, other: 0 },
-    rate_limited: 0, top_ips: [{ key: '198.51.100.23', count: 2 }], top_vhosts: [{ key: 'todo.jean-claude.de', count: 2 }],
-    last_ts: '2026-12-09T13:00:01Z', last_received: '2026-12-09T13:00:01Z', buffered: 2,
+const alert = {
+  id: 7, rule_id: 'auth-bruteforce-ip', group_key: '203.0.113.7', severity: 'medium', status: 'open',
+  title: '12 Fehlanmeldungen von 203.0.113.7 (todo)', summary: 'Fehlanmeldungen über Schwelle (todo)',
+  first_ts: '2026-12-09T12:00:00Z', last_ts: '2026-12-09T12:04:00Z', count: 12, event_ids: [1],
+}
+const event = { id: 1, ts: '2026-12-09T12:00:00Z', event: 'auth.failed', severity: 'low', app: 'todo', src_ip: '203.0.113.7', user: 'admin', path: '/api/login', data: {}, tags: [] }
+
+const responses = {
+  '/alerts?status=open': { available: true, alerts: [alert] },
+  '/alerts/7/ack': { alert: { ...alert, status: 'acked' } },
+  '/alerts/7': {
+    available: true, alert, events: [event], users: ['admin'], apps: ['todo'],
+    ips: [{ ip: '203.0.113.7', n: 12, ip_scope: 'wan', first_seen: '2026-12-09T12:00:00Z', banned: [{ jail: 'nginx-sec-auth', log_only: true }] }],
+    rule: { id: 'auth-bruteforce-ip', advice: 'Check fail2ban.', threshold: { count: 10, window: '5m' } },
   },
-  f2b: { state: 'ok', banned: 1 },
-}
-const raw = {
-  available: true,
-  entries: [{ seq: 2, ts: '2026-12-09T13:00:01Z', src_ip: '198.51.100.23', vhost: 'todo.jean-claude.de', method: 'GET', path: '/.env', has_query: true, status: 404 }],
-}
-const f2b = {
-  available: true, state: 'ok', updated_at: new Date().toISOString(), age_s: 5, fail2ban_ok: true,
-  jails: [{ name: 'nginx-sec-scan', actions: ['dummy'], log_only: true, currently_failed: 1, total_failed: 4, currently_banned: 1, total_banned: 1, banned_ips: ['198.51.100.23'] }],
+  '/alerts?': { available: true, alerts: [alert] },
+  '/events': { available: true, events: [event], next_cursor: null },
+  '/stats': {
+    available: true, events_by_severity: { info: 0, low: 5, medium: 1, high: 0, critical: 0 },
+    alerts_open: { total: 1, max_severity: 'medium' }, requests: { total: 1234, errors_4xx: 10, errors_5xx: 0 },
+    top_ips: [{ ip: '203.0.113.7', ip_scope: 'wan', n: 5, banned: [] }], top_vhosts: [], top_events: [],
+    f2b: { state: 'ok', bans_in_range: 2, banned_now: 1, log_only: true }, sources: { total: 3, problems: 0 }, rules_error: null,
+  },
+  '/timeline': { available: true, bucket: '1h', buckets: [{ t: '2026-12-09T12:00:00Z', info: 0, low: 5, medium: 1, high: 0, critical: 0 }] },
 }
 
-function mockFetch(responses) {
-  global.fetch = vi.fn(url => {
-    const key = Object.keys(responses).find(k => url.includes(k))
-    return Promise.resolve({ ok: true, json: () => Promise.resolve(responses[key]) })
+function mockFetch(overrides = {}) {
+  const all = { ...responses, ...overrides }
+  global.fetch = vi.fn((url, opts = {}) => {
+    const path = url.replace(/^api\/security/, '')
+    const key = Object.keys(all).find(k => path.startsWith(k))
+    const body = key ? all[key] : { error: 'not found' }
+    return Promise.resolve({ ok: !!key, status: key ? 200 : 404, json: () => Promise.resolve(body) })
   })
 }
 
+beforeEach(() => window.history.replaceState(null, '', '/'))
 afterEach(() => vi.restoreAllMocks())
 
+describe('parseSecurityHash', () => {
+  it.each([
+    ['#security', { tab: 'overview' }],
+    ['#security/alerts', { tab: 'alerts' }],
+    ['#security/alert/12', { tab: 'alerts', alertId: 12 }],
+    ['#security/ip/203.0.113.7', { tab: 'overview', ip: '203.0.113.7' }],
+    ['#security/whatever', { tab: 'overview' }],
+    ['#other', null],
+    ['', null],
+  ])('%s', (hash, expected) => {
+    expect(parseSecurityHash(hash)).toEqual(expected)
+  })
+})
+
 describe('SecurityView', () => {
-  it('shows raw proxy log lines and counters', async () => {
-    mockFetch({ 'security/stats': stats, 'security/raw/proxy': raw, 'security/f2b': f2b })
+  it('overview shows KPIs, the open alert and the open count on the tab', async () => {
+    mockFetch()
     render(<SecurityView token="t" onClose={() => {}} />)
-    expect(await screen.findByText('/.env')).toBeInTheDocument()
-    expect(screen.getByText('404')).toBeInTheDocument()
-    expect(global.fetch).toHaveBeenCalledWith('api/security/raw/proxy?limit=200&min_status=0', expect.anything())
+    expect(await screen.findByText('12 Fehlanmeldungen von 203.0.113.7 (todo)')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Alerts (1)' })).toBeInTheDocument()
+    expect(screen.getByText((1234).toLocaleString())).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Events per hour: 6 in total/ })).toBeInTheDocument()
   })
 
-  it('asks for errors only when the filter is checked', async () => {
-    mockFetch({ 'security/stats': stats, 'security/raw/proxy': raw, 'security/f2b': f2b })
+  it('deep link #security/alert/7 opens the alert detail; acknowledge posts the note', async () => {
+    window.history.replaceState(null, '', '/#security/alert/7')
+    mockFetch()
     render(<SecurityView token="t" onClose={() => {}} />)
-    await userEvent.click(await screen.findByLabelText(/only status/))
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('api/security/raw/proxy?limit=200&min_status=400', expect.anything()))
+    expect(await screen.findByText('Check fail2ban.')).toBeInTheDocument()
+    expect(screen.getByText(/nginx-sec-auth \(would ban, log only\)/)).toBeInTheDocument()
+    await userEvent.type(screen.getByPlaceholderText('Note (optional)'), 'was me')
+    await userEvent.click(screen.getByRole('button', { name: '✓ Acknowledge' }))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('api/security/alerts/7/ack', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ note: 'was me' }),
+    })))
+    expect(window.location.hash).toBe('#security/alert/7')
   })
 
-  it('shows the fail2ban jails with the log-only badge', async () => {
-    mockFetch({ 'security/stats': stats, 'security/raw/proxy': raw, 'security/f2b': f2b })
+  it('an unknown alert id shows "not found"', async () => {
+    window.history.replaceState(null, '', '/#security/alert/999')
+    mockFetch()
     render(<SecurityView token="t" onClose={() => {}} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'fail2ban' }))
-    expect(screen.getByText('nginx-sec-scan')).toBeInTheDocument()
-    expect(screen.getByText('log only (dummy)')).toBeInTheDocument()
-    expect(screen.getAllByText('198.51.100.23').length).toBeGreaterThan(0)
+    expect(await screen.findByText('Alert #999 not found.')).toBeInTheDocument()
+  })
+
+  it('events tab passes the filters to the api', async () => {
+    window.history.replaceState(null, '', '/#security/events')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    expect(await screen.findByText('auth.failed')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Severity' }), 'high')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('/events?') && u.includes('severity=high'))).toBe(true))
   })
 
   it('shows "seclog not reachable" when the backend reports it unavailable', async () => {
-    const down = { available: false, reason: 'seclog not reachable' }
-    mockFetch({ 'security/stats': down, 'security/raw/proxy': down, 'security/f2b': down })
+    mockFetch({ '/alerts?status=open': { available: false, reason: 'seclog not reachable' } })
     render(<SecurityView token="t" onClose={() => {}} />)
-    expect(await screen.findAllByText('seclog not reachable')).not.toHaveLength(0)
+    expect(await screen.findByText('seclog not reachable', { selector: 'p.font-medium' })).toBeInTheDocument()
+  })
+
+  it('closing removes the hash', async () => {
+    window.history.replaceState(null, '', '/#security/alerts')
+    mockFetch()
+    const onClose = vi.fn()
+    render(<SecurityView token="t" onClose={onClose} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(window.location.hash).toBe('')
+  })
+})
+
+describe('SecurityBadge', () => {
+  it('shows the number of open alerts and the highest severity', async () => {
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [alert, { ...alert, id: 8, severity: 'high' }] } })
+    render(<SecurityBadge token="t" onClick={() => {}} />)
+    const badge = await screen.findByRole('button', { name: '2 open security alerts, highest severity high' })
+    expect(within(badge).getByText('2')).toBeInTheDocument()
+  })
+
+  it('is hidden without open alerts or when seclog is down', async () => {
+    mockFetch({ '/alerts?status=open': { available: false } })
+    const { container } = render(<SecurityBadge token="t" onClick={() => {}} />)
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    expect(container).toBeEmptyDOMElement()
   })
 })

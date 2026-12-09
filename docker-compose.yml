@@ -39,12 +39,15 @@ services:
     networks:
       - dashboard
 
-  # Security log collector (concept: concepts/security-logging). Reads logs read-only, keeps
-  # the data in memory (P1) and answers only the backend - no published port, no secrets.
+  # Security log collector (concept: concepts/security-logging). Reads logs read-only, stores
+  # events/alerts in its own SQLite db and answers only the backend - no published port, no
+  # access to config/secrets or config/state (and the backend cannot read security.db).
   seclog:
     build: ./seclog
     restart: always
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
@@ -53,13 +56,23 @@ services:
     group_add:
       - "${SECLOG_GID:-1500}"
     volumes:
+      # rules + inputs (directory mount: edits are picked up by the hot reload)
+      - ./config/seclog:/app/config/seclog:ro
+      # security.db + backups - must be writable for uid 1000
+      - ./config/seclog-state:/app/state
       # proxy security log (access.json)
       - ${SECLOG_PROXY_LOGS:-./config/seclog-dev/proxy-log}:/logs/proxy:ro
-      # host exports (f2b-status.json)
-      - ${SECLOG_HOST_LOGS:-./config/seclog-dev/host}:/logs/host:ro
+      # host exports (host/) and app security logs (apps/<app>/)
+      - ${SECLOG_DIR:-./config/seclog-dev/seclog}:/logs/seclog:ro
+      # home Nextcloud logs (optional)
+      - ${SECLOG_NEXTCLOUD_LOGS:-./config/seclog-dev/nextcloud}:/logs/nextcloud:ro
     environment:
       - PORT=3002
       - SECLOG_API_TOKEN=${SECLOG_API_TOKEN:-}
+      - TZ=${TZ:-Europe/Berlin}
+      - SECLOG_HOST_NAME=${SECLOG_HOST_NAME:-srv41}
+      - SECLOG_WAN_HOST=${SECLOG_WAN_HOST:-}
+      - SECLOG_LAN_CIDRS=${SECLOG_LAN_CIDRS:-}
     networks:
       - dashboard
 

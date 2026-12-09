@@ -9,40 +9,54 @@ const SECLOG_URL = (process.env.SECLOG_URL || 'http://seclog:3002').replace(/\/$
 const TOKEN = process.env.SECLOG_API_TOKEN || ''
 const TIMEOUT_MS = 5000
 
-// allowlist of forwarded endpoints (no generic passthrough). P1: raw view only.
+// allowlist of forwarded endpoints (no generic passthrough)
 const ROUTES = [
   ['get', '/stats'],
-  ['get', '/raw/proxy'],
+  ['get', '/timeline'],
+  ['get', '/events'],
+  ['get', '/alerts'],
+  ['get', '/alerts/:id(\\d+)'],
+  ['post', '/alerts/:id(\\d+)/ack'],
+  ['post', '/alerts/:id(\\d+)/resolve'],
+  ['get', '/ip/:ip'],
+  ['get', '/sources'],
   ['get', '/f2b'],
 ]
 
-// Polled endpoints answer 200 {available:false} while seclog is down: every status >= 400 counts
-// towards apiLimiter (skipSuccessfulRequests), so a seclog outage must not lock out the dashboard.
-// In P1 all endpoints are polled by the Security view.
-const POLLED = new Set(['/stats', '/raw/proxy', '/f2b'])
-
-function unavailable(res, path, reason) {
-  if (POLLED.has(path)) return res.json({ available: false, reason })
+// GETs answer 200 {available:false} while seclog is down: the Security view polls them, and every
+// status >= 400 counts towards apiLimiter (skipSuccessfulRequests) - a seclog outage must not lock
+// out the dashboard. POSTs are user actions and get a real 503.
+function unavailable(req, res, reason) {
+  if (req.method === 'GET') return res.json({ available: false, reason })
   return res.status(503).json({ error: 'seclog unavailable', reason })
 }
 
 for (const [method, path] of ROUTES) {
   router[method](path, async (req, res) => {
-    if (!TOKEN) return unavailable(res, path, 'SECLOG_API_TOKEN not configured')
+    if (!TOKEN) return unavailable(req, res, 'SECLOG_API_TOKEN not configured')
     const url = SECLOG_URL + req.originalUrl.replace(/^\/api\/security/, '')
+    const isPost = req.method === 'POST'
+    let r
     try {
-      const r = await fetch(url, {
+      r = await fetch(url, {
         method: req.method,
-        headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' },
+        headers: {
+          Authorization: `Bearer ${TOKEN}`,
+          Accept: 'application/json',
+          ...(isPost ? { 'Content-Type': 'application/json' } : {}),
+          'X-Acting-User': String(req.auth?.user || 'dashboard'),
+        },
+        body: isPost ? JSON.stringify(req.body ?? {}) : undefined,
         signal: AbortSignal.timeout(TIMEOUT_MS),
       })
-      const body = await r.text()
-      // a 401 from seclog means a token mismatch between the containers, not a user error
-      if (!r.ok) return unavailable(res, path, `seclog answered ${r.status}`)
-      res.status(r.status).type('application/json').send(body)
-    } catch (err) {
-      unavailable(res, path, 'seclog not reachable')
+    } catch {
+      return unavailable(req, res, 'seclog not reachable')
     }
+    const body = await r.text()
+    // a 401 from seclog means a token mismatch between the containers, not a user error
+    if (r.status === 401) return unavailable(req, res, 'seclog answered 401 (SECLOG_API_TOKEN differs?)')
+    // 404 (alert not found), 409 (already acked), 400 (invalid ip) are passed on as they are
+    res.status(r.status).type('application/json').send(body)
   })
 }
 

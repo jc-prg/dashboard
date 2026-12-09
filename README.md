@@ -148,22 +148,38 @@ put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone com
 
 ### Security logging (seclog)
 
-The `seclog` container collects security-relevant logs (concept and roadmap: `concepts/security-logging/`).
-Phase 1 shows raw data in the dashboard, menu **Security**: the proxy's JSON access log (`access.json`,
-query strings removed, share tokens and WebDAV paths redacted) and the fail2ban jail status. Data is kept
-in memory only.
+The `seclog` container collects security-relevant logs, stores them as events in its own SQLite database
+and raises alerts by rules (concept and roadmap: `concepts/security-logging/`). Menu **Security**:
+overview (KPIs, timeline, open alerts, top IPs), alerts (detail report, acknowledge/resolve), events
+(filters, paging), sources (inputs, rules, fail2ban jails). A badge in the header shows open alerts.
+Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/events`, `#security/ip/<ip>`.
 
-| Variable            | Purpose                                                                 |
-|---------------------|-------------------------------------------------------------------------|
-| `SECLOG_API_TOKEN`  | Shared secret backend ↔ seclog, required (`openssl rand -hex 32`)        |
-| `SECLOG_PROXY_LOGS` | Directory with the proxy's `access.json` (prod: `/projects/prod/proxy/log`) |
-| `SECLOG_HOST_LOGS`  | Directory with `f2b-status.json` (prod: `/var/log/seclog/host`)          |
-| `SECLOG_GID`        | Group that may read both directories (default 1500 = `seclog`)          |
+| Source | File (in the container) | Normalizer |
+|--------|-------------------------|------------|
+| Proxy JSON access log | `/logs/proxy/access.json` | `nginx-json` – every request counts into hourly stats, only suspicious ones become events |
+| Host journal export (sshd, sudo, FW-WATCH, heartbeat) | `/logs/seclog/host/host-journal.jsonl` | `journal` |
+| fail2ban status | `/logs/seclog/host/f2b-status.json` | bans/unbans derived by comparison |
+| Own apps | `/logs/seclog/apps/<app>/*.jsonl` | `secevent` – the app name comes from the directory |
+| Home Nextcloud (optional) | `/logs/nextcloud/{nextcloud,audit}.log` | `nextcloud` |
 
-Without the two directory variables, `config/seclog-dev/proxy-log` and `config/seclog-dev/host` are used
-(local testing, gitignored). The host side (proxy JSON log, fail2ban, status timer) is set up by
-`host/debian/install.sh` in the proxy repo. `seclog` has no published port, mounts the logs read-only and
-does not see `config/secrets`; the backend forwards only `GET /api/security/{stats,raw/proxy,f2b}`.
+Rules: `config/seclog/security-rules.yml` (reloaded on change; an invalid file is rejected and shown under
+Sources), inputs: `config/seclog/inputs.yml`. Database and daily backups (7): `config/seclog-state/`.
+Query strings are never stored, Nextcloud share tokens and WebDAV file paths are redacted, sudo keeps only
+the program name.
+
+| Variable                | Purpose                                                                 |
+|-------------------------|-------------------------------------------------------------------------|
+| `SECLOG_API_TOKEN`      | Shared secret backend ↔ seclog, required (`openssl rand -hex 32`)        |
+| `SECLOG_PROXY_LOGS`     | Directory with the proxy's `access.json` (prod: `/projects/prod/proxy/log`) |
+| `SECLOG_DIR`            | `/var/log/seclog` with `host/` and `apps/` (replaces `SECLOG_HOST_LOGS` of phase 1) |
+| `SECLOG_NEXTCLOUD_LOGS` | Home Nextcloud log directory (optional)                                 |
+| `SECLOG_WAN_HOST`       | DynDNS name of the own connection: requests from that ip count as LAN (hairpin) |
+| `SECLOG_GID`            | Group that may read the log directories (default 1500 = `seclog`)       |
+
+Without the directory variables, `config/seclog-dev/*` is used (local testing, gitignored). The host side
+(proxy JSON log, fail2ban, journal export, FW-WATCH, status timer) is set up by `host/debian/install.sh` in
+the proxy repo. `seclog` has no published port, mounts the logs read-only and does not see
+`config/secrets`; the backend forwards an allowlist of endpoints and does not see `security.db`.
 
 ## Architecture
 
@@ -191,7 +207,7 @@ does not see `config/secrets`; the backend forwards only `GET /api/security/{sta
 - **Backend** — Node.js + Express; reads and writes `items.yml` directly (no database)
 - **Health checks** — HTTP polling on a configurable interval (default: 60 s); results cached in memory
 - **SSH actions** — fresh connection per action via the `ssh2` library, closed immediately after
-- **seclog** — Node.js + Express; tails security logs read-only, internal API on port 3002 (only inside `dashboard_net`)
+- **seclog** — Node.js 22 + Express + `node:sqlite`; tails security logs read-only, rules, alerts, internal API on port 3002 (only inside `dashboard_net`)
 
 ## Development
 
@@ -232,8 +248,15 @@ All endpoints require `Authorization: Basic <token>`.
 | `DELETE` | `/api/items/:id`                | Delete item                |
 | `GET`    | `/api/items/:id/status`         | Poll single item status    |
 | `POST`   | `/api/items/:id/action/:action` | Trigger SSH action         |
-| `GET`    | `/api/security/stats`           | Security log counters, file and fail2ban state (via seclog) |
-| `GET`    | `/api/security/raw/proxy`       | Recent proxy log lines (`limit`, `min_status`) |
+| `GET`    | `/api/security/stats`           | KPIs (`range=1h/24h/7d/30d`)  |
+| `GET`    | `/api/security/timeline`        | Events per hour/day and severity |
+| `GET`    | `/api/security/events`          | Events (filters, `cursor` paging) |
+| `GET`    | `/api/security/alerts`          | Alerts (`status=open/acked/resolved/all`) |
+| `GET`    | `/api/security/alerts/:id`      | Alert detail report        |
+| `POST`   | `/api/security/alerts/:id/ack`  | Acknowledge (`{note}`)     |
+| `POST`   | `/api/security/alerts/:id/resolve` | Resolve (`{note}`)      |
+| `GET`    | `/api/security/ip/:ip`          | Everything about one IP    |
+| `GET`    | `/api/security/sources`         | Inputs, rules, fail2ban state |
 | `GET`    | `/api/security/f2b`             | fail2ban jail status       |
 
 ## Security notes

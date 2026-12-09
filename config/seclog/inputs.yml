@@ -1,0 +1,13 @@
+# Inputs of seclog (paths inside the container, see docker-compose.yml)
+#   normalizer: nginx-json | journal | nextcloud | secevent
+#   app:        source name (used by the source-silent rule)
+#   app_from: dir  -> app = name of the directory containing the file (apps/<app>/<app>.jsonl);
+#                     an "app" inside the event is overwritten
+#   start_at: end  -> skip the existing content on the very first start (default: start)
+# Changes need a restart: docker compose restart seclog
+files:
+  - { path: /logs/proxy/access.json,              normalizer: nginx-json, app: proxy }
+  - { path: /logs/seclog/apps/*/*.jsonl,          normalizer: secevent,   app_from: dir }
+  - { path: /logs/seclog/host/host-journal.jsonl, normalizer: journal,    app: host }
+  - { path: /logs/nextcloud/nextcloud.log,        normalizer: nextcloud,  app: nextcloud-home }
+  - { path: /logs/nextcloud/audit.log,            normalizer: nextcloud,  app: nextcloud-home }

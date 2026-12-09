@@ -1,18 +1,22 @@
 {
   "name": "dashboard-seclog",
-  "version": "0.1.0",
-  "description": "Security log collector for the dashboard (P1: raw view of the proxy log and fail2ban status)",
+  "version": "0.2.0",
+  "description": "Security log collector for the dashboard (concept: concepts/security-logging)",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "node --watch src/index.js",
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/index.js",
     "test": "jest --runInBand"
   },
   "dependencies": {
-    "express": "^4.18.2"
+    "express": "^4.18.2",
+    "js-yaml": "^4.1.0"
   },
   "devDependencies": {
     "jest": "^29.7.0",
     "supertest": "^6.3.4"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

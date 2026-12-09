@@ -11,6 +11,9 @@ config/state/*
 config/.new-password
 # local test data for the seclog container (default log mounts)
 config/seclog-dev/
+# seclog database and backups
+config/seclog-state/*
+!config/seclog-state/.gitkeep
 
 # User config — copy items.yml.sample to items.yml to get started
 config/items.yml
