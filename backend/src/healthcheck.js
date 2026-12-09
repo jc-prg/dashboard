@@ -16,6 +16,13 @@ function isSafeUrl(urlStr) {
   return true
 }
 
+// Own user agent: the security log recognises (and drops) the dashboard's own checks by it
+// (rule own-healthcheck in config/seclog/security-rules.yml) - "node" alone looked like a scanner.
+const USER_AGENT = 'jc-dashboard-healthcheck/1'
+
+// 401/403: the server answers and only wants a login (the check sends no credentials) -> online
+const isUp = code => code < 400 || code === 401 || code === 403
+
 // In-memory status cache: { [itemId]: { status, statusCode, latencyMs, checkedAt } }
 const statusCache = {}
 
@@ -51,10 +58,10 @@ async function checkItem(item, timeoutMs) {
   try {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
-    const res = await fetch(url, { signal: controller.signal, redirect: 'manual' })
+    const res = await fetch(url, { signal: controller.signal, redirect: 'manual', headers: { 'User-Agent': USER_AGENT } })
     clearTimeout(timer)
     return {
-      status: res.status < 400 ? 'online' : 'offline',
+      status: isUp(res.status) ? 'online' : 'offline',
       statusCode: res.status,
       latencyMs: Date.now() - start,
       checkedAt: new Date().toISOString(),
@@ -101,4 +108,5 @@ function startHealthCheckScheduler(intervalMs, timeoutMs) {
   setInterval(() => runAllChecks(timeoutMs), intervalMs)
 }
 
-module.exports = { startHealthCheckScheduler, getStatus, checkItem, checkAndCacheItem, runAllChecks, isSafeUrl }
+module.exports = {
+  USER_AGENT, startHealthCheckScheduler, getStatus, checkItem, checkAndCacheItem, runAllChecks, isSafeUrl }

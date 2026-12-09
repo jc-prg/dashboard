@@ -27,6 +27,31 @@ function run(lines) {
 const fw = (src, dst, proto, dport) =>
   `FW-WATCH IN=eth0 OUT= MAC=ff:ff:ff:ff:ff:ff SRC=${src} DST=${dst} LEN=328 PROTO=${proto} SPT=68 DPT=${dport} LEN=308`
 
+describe('own health checks', () => {
+  const { NORMALIZERS: N } = require('../normalizers')
+  function ingest(src_ip, ua, wanIp = '95.157.12.133') {
+    const db = openDb(':memory:')
+    const enricher = Enricher.fromEnv({})
+    enricher.wanIp = wanIp
+    const collector = new Collector({ db, rulesStore: { rules }, enricher, normalizers: N })
+    collector.processLines({ path: '/logs/proxy/access.json', normalizer: 'nginx-json', app: 'proxy' }, [JSON.stringify({
+      v: 1, ts: new Date().toISOString(), src_ip, vhost: 'app.example.com', method: 'GET', uri: '/', status: 401, bytes: 1,
+      rt: 0.01, ua, referer: '', upstream: '', upstream_status: '401', urt: '0.01', limit_req: 'PASSED', tls: 'TLSv1.3', request_id: 'r1',
+    })])
+    return db.prepare('SELECT event, ip_scope FROM events').all()
+  }
+
+  it('dashboard checks from the own WAN ip or the LAN are dropped', () => {
+    expect(ingest('95.157.12.133', 'jc-dashboard-healthcheck/1')).toEqual([])
+    expect(ingest('192.168.1.41', 'jc-dashboard-healthcheck/1')).toEqual([])
+  })
+
+  it('the same user agent from outside and other clients from the own ip are kept', () => {
+    expect(ingest('203.0.113.5', 'jc-dashboard-healthcheck/1')).toEqual([{ event: 'http.unauthorized', ip_scope: 'wan' }])
+    expect(ingest('95.157.12.133', 'node')).toEqual([{ event: 'http.unauthorized', ip_scope: 'router' }])
+  })
+})
+
 describe('FW-WATCH false alarms', () => {
   it.each(['0.0.0.0', '0.1.2.3', '169.254.10.1', '224.0.0.251', '255.255.255.255', '::', 'ff02::1'])('%s is never wan', ip => {
     expect(ipScope(ip, { lanCidrs: PRIVATE, wanIp: null })).toBe('lan')

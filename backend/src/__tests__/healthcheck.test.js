@@ -49,6 +49,20 @@ describe('checkItem — URL checks', () => {
     expect(result.statusCode).toBe(404)
   })
 
+  it.each([401, 403])('returns online for %s (server answers, login required)', async code => {
+    global.fetch.mockResolvedValue({ status: code })
+    const result = await checkItem(item, 3000)
+    expect(result).toMatchObject({ status: 'online', statusCode: code })
+  })
+
+  it('sends its own user agent (recognised by the security log)', async () => {
+    global.fetch.mockResolvedValue({ status: 200 })
+    await checkItem(item, 3000)
+    expect(global.fetch).toHaveBeenLastCalledWith('http://svc.local', expect.objectContaining({
+      headers: { 'User-Agent': 'jc-dashboard-healthcheck/1' },
+    }))
+  })
+
   it('returns offline for a 5xx response', async () => {
     global.fetch.mockResolvedValue({ status: 503 })
     const result = await checkItem(item, 3000)

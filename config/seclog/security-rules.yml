@@ -16,6 +16,14 @@ lists:
 
 # ---------- stage 1: classification (per event) ----------
 classify:
+  # The dashboard's own health checks (backend/src/healthcheck.js, user agent jc-dashboard-healthcheck)
+  # get 401 from apps with a login. From the own network (LAN, or the own WAN ip via hairpin NAT) they
+  # are dropped - otherwise they count as failed logins of the router ip (auth-bruteforce-ip).
+  # The same user agent from outside is kept: anybody can send it.
+  - id: own-healthcheck
+    match: { source: proxy, ua_regex: '^jc-dashboard-healthcheck/', ip_scope: [router, lan, loopback] }
+    drop: true
+
   - id: proxy-scanner-ua
     match: { source: proxy, ua_regex: $scanner_ua, status: [400-499] }
     add_tags: [ scanner-ua ]
