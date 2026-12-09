@@ -4,7 +4,16 @@ import { SeverityBadge, IpLink, formatTime, CopyButton, Empty } from './format'
 
 // Detailed report of one alert - target of the mail link (#security/alert/<id>). The mail only
 // carries a summary, so this page shows everything needed for a decision.
-export default function AlertDetail({ token, id, onBack, onIp }) {
+// Filter for the Events tab: the alert's time window plus its ip (or user) when there is exactly one.
+// The alert's severity comes from the detect rule - the single events usually have a lower one.
+export function alertEventFilter(alert, ips = [], users = []) {
+  const f = { range: '', from: alert.first_ts, to: alert.last_ts }
+  if (ips.length === 1) f.src_ip = ips[0].ip
+  else if (users.length === 1) f.q = users[0]
+  return f
+}
+
+export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
   const { data, error, loading, reload } = useSecurityGet(token, `/alerts/${id}`)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -82,7 +91,15 @@ export default function AlertDetail({ token, id, onBack, onIp }) {
       )}
 
       <section>
-        <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Events ({events.length}{alert.count > events.length ? ` of ${alert.count}, samples` : ''})</h4>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+          <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Events ({events.length}{alert.count > events.length ? ` of ${alert.count}, samples` : ''})</h4>
+          {onEvents && (
+            <button onClick={() => onEvents(alertEventFilter(alert, ips, users))} className="text-xs text-blue-600 dark:text-blue-400">
+              Show events →
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-gray-400 mb-1">The alert severity comes from the rule; the single events usually have a lower one.</p>
         <div className="text-xs font-mono">
           {events.map(e => (
             <div key={e.id} className="flex gap-2 py-0.5 border-b border-gray-50 dark:border-gray-700/50">

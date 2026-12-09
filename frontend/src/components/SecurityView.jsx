@@ -78,7 +78,7 @@ export default function SecurityView({ token, onClose }) {
           <>
             <div role="tablist" className="flex gap-1 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
               {TABS.map(([id, label]) => (
-                <button key={id} role="tab" aria-selected={nav.tab === id} onClick={() => setNav({ tab: id })}
+                <button key={id} role="tab" aria-selected={nav.tab === id} onClick={() => { setEventFilter({}); setNav({ tab: id }) }}
                   className={`px-3 py-1.5 text-sm rounded-t whitespace-nowrap ${nav.tab === id
                     ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white font-medium'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'}`}>
@@ -90,7 +90,8 @@ export default function SecurityView({ token, onClose }) {
               {nav.tab === 'overview' && <Overview token={token} range={range} onAlert={showAlert} onIp={showIp} onTab={go} />}
               {nav.tab === 'alerts' && !nav.alertId && <AlertList token={token} onAlert={showAlert} />}
               {nav.tab === 'alerts' && nav.alertId && (
-                <AlertDetail key={nav.alertId} token={token} id={nav.alertId} onBack={() => setNav({ tab: 'alerts' })} onIp={showIp} />
+                <AlertDetail key={nav.alertId} token={token} id={nav.alertId} onBack={() => setNav({ tab: 'alerts' })} onIp={showIp}
+                  onEvents={filter => go('events', filter)} />
               )}
               {nav.tab === 'events' && <EventTable token={token} initial={eventFilter} onIp={showIp} />}
               {nav.tab === 'sources' && <SourcesPanel token={token} />}

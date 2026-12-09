@@ -62,9 +62,17 @@ export default function EventTable({ token, initial = {}, onIp }) {
   return (
     <div>
       <div className="px-4 py-2 flex flex-wrap gap-2 border-b border-gray-100 dark:border-gray-700">
-        <select aria-label="Period" value={filters.range} onChange={e => set('range', e.target.value)} className={input}>
-          {['1h', '24h', '7d', '30d', ''].map(r => <option key={r} value={r}>{r || 'all'}</option>)}
-        </select>
+        {filters.from || filters.to ? (
+          <span className={`${input} inline-flex items-center gap-1`}>
+            {formatTime(filters.from)} – {formatTime(filters.to)}
+            <button aria-label="Remove time window" onClick={() => setFilters(f => ({ ...f, from: '', to: '', range: '24h' }))}
+              className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">✕</button>
+          </span>
+        ) : (
+          <select aria-label="Period" value={filters.range} onChange={e => set('range', e.target.value)} className={input}>
+            {['1h', '24h', '7d', '30d', ''].map(r => <option key={r} value={r}>{r || 'all'}</option>)}
+          </select>
+        )}
         <select aria-label="Severity" value={filters.severity} onChange={e => set('severity', e.target.value)} className={input}>
           <option value="">all severities</option>
           {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}

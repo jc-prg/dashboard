@@ -80,6 +80,19 @@ describe('SecurityView', () => {
     expect(window.location.hash).toBe('#security/alert/7')
   })
 
+  it('"Show events" opens the events tab filtered by the alert ip and time window', async () => {
+    window.history.replaceState(null, '', '/#security/alert/7')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Show events →' }))
+    expect(await screen.findByRole('button', { name: 'Remove time window' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'IP' })).toHaveValue('203.0.113.7')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('/events?')
+      && u.includes('src_ip=203.0.113.7') && u.includes(`from=${encodeURIComponent(alert.first_ts)}`)
+      && u.includes(`to=${encodeURIComponent(alert.last_ts)}`) && !u.includes('severity'))).toBe(true))
+    expect(window.location.hash).toBe('#security/events')
+  })
+
   it('an unknown alert id shows "not found"', async () => {
     window.history.replaceState(null, '', '/#security/alert/999')
     mockFetch()
