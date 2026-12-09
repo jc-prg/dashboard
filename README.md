@@ -163,6 +163,7 @@ Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/
 | Host journal export (sshd, sudo, FW-WATCH, heartbeat) | `/logs/seclog/host/host-journal.jsonl` | `journal` |
 | fail2ban status | `/logs/seclog/host/f2b-status.json` | bans/unbans derived by comparison |
 | Own apps | `/logs/seclog/apps/<app>/*.jsonl` | `secevent` – the app name comes from the directory |
+| Dashboard itself (failed logins, 2FA, rate limit) | `/logs/seclog/apps/dashboard/dashboard.jsonl` (written by the backend via `backend/src/seclog.js`) | `secevent` |
 | Home Nextcloud (optional) | `/logs/nextcloud/{nextcloud,audit}.log` | `nextcloud` |
 
 Rules: `config/seclog/security-rules.yml` (reloaded on change; an invalid file is rejected and shown under

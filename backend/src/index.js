@@ -16,6 +16,7 @@ const securityRouter = require('./routes/security')
 const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
 const { refreshAllIcons, pruneIcons } = require('./icons')
+const { secEventOnce, secHttpLogger, seclogStatus } = require('./seclog')
 
 maybeResetPassword()
 
@@ -51,6 +52,12 @@ const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later' },
+  // only failed requests count, so this is mostly wrong passwords: report once per ip and window
+  handler: (req, res, next, options) => {
+    secEventOnce(`api-rate:${req.ip}`, options.windowMs, 'auth.locked',
+      { req, res, severity: 'medium', status: options.statusCode, msg: 'rate limit reached (failed requests)' })
+    res.status(options.statusCode).json(options.message)
+  },
 })
 
 // Tight limit on 2FA email sending to prevent inbox spam
@@ -60,6 +67,11 @@ const twoFaSendLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many verification code requests, please try again later' },
+  handler: (req, res, next, options) => {
+    secEventOnce(`2fa-send-rate:${req.ip}`, options.windowMs, 'http.ratelimited',
+      { req, res, severity: 'low', status: options.statusCode, msg: '2FA code mail rate limit reached' })
+    res.status(options.statusCode).json(options.message)
+  },
 })
 
 const app = express()
@@ -69,6 +81,7 @@ const app = express()
 app.set('trust proxy', 1)
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
+app.use(secHttpLogger())       // security log: safety net for 401/403/429 not logged explicitly
 
 app.use(apiLimiter)            // 1. Rate limiting — before auth to cover brute force
 app.use(auth)                  // 2. Basic auth (password) — all routes
@@ -133,6 +146,8 @@ try {
 app.listen(PORT, () => {
   console.log(`Dashboard backend listening on port ${PORT}`)
   console.log(`Health checks every ${CHECK_INTERVAL_SECONDS}s`)
+  const sl = seclogStatus()
+  if (sl.enabled) console.log(sl.ok ? `Security log: ${sl.file}` : `Security log: cannot write ${sl.file} - ${sl.error}`)
 })
 
 module.exports = app

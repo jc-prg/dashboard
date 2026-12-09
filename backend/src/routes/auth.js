@@ -7,6 +7,7 @@ const {
   generateChallenge, verifyChallenge,
   generateDeviceToken, sendCodeEmail,
 } = require('../twoFactor')
+const { secEvent } = require('../seclog')
 
 // Credentials are validated by the auth middleware before reaching this handler
 router.get('/check', (req, res) => {
@@ -32,8 +33,11 @@ router.post('/2fa/verify', (req, res) => {
     return res.status(400).json({ error: 'Missing challengeId or code' })
   }
   if (!verifyChallenge(challengeId, String(code))) {
+    secEvent('auth.2fa_failed', { req, res, severity: 'low', status: 401, user: req.auth?.user, msg: 'invalid or expired 2FA code' })
     return res.status(401).json({ error: 'Invalid or expired code' })
   }
+  // password and 2FA code correct: the only complete login from outside the intranet
+  secEvent('auth.success', { req, user: req.auth?.user, tags: ['2fa'], msg: 'login with 2FA' })
   const { token, days } = generateDeviceToken()
   res.cookie('2fa_token', token, {
     httpOnly: true,

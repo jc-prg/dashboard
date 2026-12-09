@@ -1,6 +1,7 @@
 'use strict'
 
 const { isIntranet, isDeviceTokenValid } = require('../twoFactor')
+const { secQuiet } = require('../seclog')
 
 function twoFactorMiddleware() {
   return function (req, res, next) {
@@ -10,6 +11,7 @@ function twoFactorMiddleware() {
     if (isIntranet(req.ip)) return next()
     // Validate device token from cookie
     if (isDeviceTokenValid(req.cookies?.['2fa_token'])) return next()
+    secQuiet(res)   // expected step of the login (code still missing), not an attack
     return res.status(403).json({ error: '2FA_REQUIRED' })
   }
 }

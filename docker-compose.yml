@@ -11,6 +11,8 @@ services:
       - ./config/audit.log:/app/config/audit.log
       # Runtime state (icon cache, UI settings) — a directory, so it works without creating files first
       - ./config/state:/app/config/state
+      # security log of the dashboard itself (failed logins, 2FA) - only its own directory
+      - ${SECLOG_DIR:-./config/seclog-dev/seclog}/apps/dashboard:/var/log/seclog
       # Docker socket is NOT mounted by default — it grants host-level root access.
       # Only add it if you use LOCAL_HOST_IPS to manage containers on this machine.
       # See docker-compose.local.yml for the override.
@@ -25,6 +27,8 @@ services:
       - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD}
       - RESET_PWD=${RESET_PWD:-0}
       - INTRANET_CIDR=${INTRANET_CIDR:-}
+      - SECLOG_APP=dashboard
+      - SECLOG_HOST=${SECLOG_HOST_NAME:-srv41}
       - TWO_FA_EMAIL=${TWO_FA_EMAIL:-}
       - TWO_FA_VALIDITY_DAYS=${TWO_FA_VALIDITY_DAYS:-30}
       - SMTP_HOST=${SMTP_HOST:-}

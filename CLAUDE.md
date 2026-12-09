@@ -67,7 +67,12 @@ rule+group) → `notifier.js` (every 15 s: mail decision via `decide()`, cooldow
 quiet hours, retries 5/15/60 min, daily digest; `mail_state` per alert). Mail texts only from `mailText.js`,
 which sees just severity/rule_id/summary/count/period/id – never title, ips, users or paths. Settings:
 `alertSettings.js` (defaults from `SEC_*` env, overrides in the `settings` table; recipient only via env).
-`mailer.js` is a copy of `backend/src/mailer.js` (also used by the 2FA mail) – keep both in sync. `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
+`mailer.js` is a copy of `backend/src/mailer.js` (also used by the 2FA mail) – keep both in sync.
+The backend writes its own SecEvents with `backend/src/seclog.js` (copy of the module in concept 07, keep in
+sync): failed Basic-auth logins (`middleware/auth.js`, same wrong credentials per ip once per 10 min because
+the frontend polls `/api/auth/check`), `auth.2fa_failed` / `auth.success` (`routes/auth.js`), rate limits
+(`index.js`); `2FA_REQUIRED` and requests without credentials are `secQuiet`. Tests write nothing unless
+`SECLOG_FILE` is set. `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
 Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
 `{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.
 Rights separation: seclog mounts only log directories read-only plus `config/seclog` (ro) and

@@ -134,8 +134,11 @@ Mail, falsche SMTP-Daten → `mail_state=failed` und „Mail failing“. Offen a
 - [ ] todo: `seclog.js` einbauen ([07](07-anleitung-apps-anbinden.md) §3), `trust proxy` prüfen,
       Login/Rate-Limit/Admin-Events, Volume nur `/var/log/seclog/apps/todo`
 - [ ] todo: Login-Pfad im fail2ban-Filter `nginx-sec-auth` prüfen bzw. ergänzen
-- [ ] Dashboard-Backend: `auth.failed` (Basic-Auth), `auth.2fa_failed`, `admin.change` (CRUD, Aktionen,
-      Import), Volume nur `/var/log/seclog/apps/dashboard`
+- [x] Dashboard-Backend Logins (2026-12-09): `seclog.js` eingebaut; `auth.failed` (Basic-Auth, mit eingegebenem
+      Benutzernamen, gleiche falsche Zugangsdaten je IP nur alle 10 min wegen des Verbindungs-Pollings),
+      `auth.2fa_failed`, `auth.success` (nach 2FA), `auth.locked` (apiLimiter), `http.ratelimited` (2FA-Mail);
+      Volume nur `/var/log/seclog/apps/dashboard`
+- [ ] Dashboard-Backend: `admin.change` (CRUD, Aktionen, Import)
 - [ ] todo: Node-Prozess nur an `127.0.0.1` bzw. das Docker-Netz binden (Rest-Empfehlung zu F-08)
 - [ ] Regel `source-silent` für todo und dashboard ergänzen, falls sinnvoll
 - [x] kanban: `seclog.js` + `seclog-admin.js` eingebaut (v1.25.1, 2026-12-09) — Login, 2FA, API-Key,
