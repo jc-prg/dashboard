@@ -180,6 +180,13 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         )}
       </main>
 
+      <div
+        className="fixed z-0 pointer-events-none select-none text-[11px] text-gray-400 dark:text-gray-500"
+        style={{ right: 'max(env(safe-area-inset-right), 0.75rem)', bottom: 'max(env(safe-area-inset-bottom), 0.5rem)' }}
+      >
+        v{__APP_VERSION__}
+      </div>
+
       {modal !== null && (
         <ItemFormModal
           item={modal.item}
