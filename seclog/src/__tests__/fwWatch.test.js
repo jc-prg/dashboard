@@ -56,6 +56,27 @@ describe('FW-WATCH false alarms', () => {
     expect(db.prepare('SELECT src_ip, ip_scope FROM events ORDER BY id').all().map(r => r.ip_scope)).toEqual(['lan', 'lan', 'router', 'lan', 'wan'])
   })
 
+  it('ready() waits for the WAN lookup (bounded), rescopeWanIp fixes the last 7 days only', async () => {
+    const lookup = jest.fn(async () => ({ address: '95.157.12.133' }))
+    const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com' }, { lookup, log: {} })
+    expect(await e.ready(1000)).toBe('95.157.12.133')
+    expect(e.enrich({ src_ip: '95.157.12.133' }).ip_scope).toBe('router')
+
+    const { openDb, insertEvent } = require('../db')
+    const db = openDb(':memory:')
+    const now = Date.parse('2026-12-09T12:00:00Z')
+    const add = (ts, src_ip, ip_scope) => insertEvent(db, { ts, received_at: 'x', event: 'e', severity: 'info', src_ip, ip_scope })
+    add('2026-12-09T08:00:00Z', '95.157.12.133', 'wan')
+    add('2026-11-20T08:00:00Z', '95.157.12.133', 'wan')     // older than 7 days: kept
+    add('2026-12-09T08:00:00Z', '203.0.113.5', 'wan')
+    expect(e.rescopeWanIp(db, { now })).toBe(1)
+    expect(db.prepare('SELECT ip_scope FROM events ORDER BY id').all().map(r => r.ip_scope)).toEqual(['router', 'wan', 'wan'])
+
+    const hanging = Enricher.fromEnv({ SECLOG_WAN_HOST: 'x' }, { lookup: () => new Promise(() => {}), log: {} })
+    expect(await hanging.ready(20)).toBeNull()
+    expect(hanging.rescopeWanIp(db)).toBe(0)
+  })
+
   it('a public address is still wan', () => {
     expect(ipScope('203.0.113.5', { lanCidrs: PRIVATE, wanIp: null })).toBe('wan')
   })

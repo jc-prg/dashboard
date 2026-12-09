@@ -73,9 +73,16 @@ const notifier = new Notifier({ db, settings, collector, inputs, rulesStore, sen
 if (settings.mailEnabled) console.log(`[seclog] mail alerting to ${settings.env.recipients.length} recipient(s), links to ${settings.env.dashboard_url}`)
 else console.log('[seclog] mail alerting off (SMTP_HOST and SEC_ALERT_EMAIL / TWO_FA_EMAIL needed)')
 
-enricher.start()
+enricher.start(undefined, { initial: false })
 rulesStore.start()
-inputs.start()
+// read the logs only once the own WAN ip is known (or the lookup timed out)
+enricher.ready(5000).then(wanIp => {
+  const fixed = enricher.rescopeWanIp(db)
+  if (fixed) console.log(`[seclog] ${fixed} event(s) of the own WAN ip ${wanIp} set to router`)
+  if (enricher.wanHost && !wanIp) console.error('[seclog] own WAN ip not known yet - it is not marked as router until the next lookup')
+  inputs.start()
+  for (const s of inputs.sources()) console.log(`  input ${s.path} (${s.normalizer}, ${s.app}): ${s.present ? `present, ${s.lines} lines read` : 'not found (yet)'}`)
+})
 
 // every minute: absence rules, fail2ban bans, counter cleanup, maintenance
 function minutely() {
@@ -98,7 +105,6 @@ setInterval(() => notifier.tick(), 15 * 1000)
 const app = createApi({ token: TOKEN, db, inputs, rulesStore, enricher, f2bPath: F2B_STATUS, settings, notifier, collector })
 app.listen(PORT, () => {
   console.log(`seclog listening on port ${PORT}`)
-  for (const s of inputs.sources()) console.log(`  input ${s.path} (${s.normalizer}, ${s.app}): ${s.present ? `present, ${s.lines} lines read` : 'not found (yet)'}`)
 })
 
 function shutdown() {

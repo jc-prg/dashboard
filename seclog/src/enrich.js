@@ -103,10 +103,30 @@ class Enricher {
     }
   }
 
-  start(intervalMs = 5 * 60 * 1000) {
-    this.refreshWanIp()
+  // first lookup, waited for at most timeoutMs - call before reading the logs, otherwise the backlog
+  // read at start is classified without the own WAN ip (own ip shown as "wan" instead of "router")
+  async ready(timeoutMs = 5000) {
+    if (!this.wanHost) return null
+    let timer
+    await Promise.race([this.refreshWanIp(), new Promise(resolve => { timer = setTimeout(resolve, timeoutMs) })])
+    clearTimeout(timer)
+    return this.wanIp
+  }
+
+  start(intervalMs = 5 * 60 * 1000, { initial = true } = {}) {
+    if (initial) this.refreshWanIp()
     this.timer = setInterval(() => this.refreshWanIp(), intervalMs)
     this.timer.unref?.()
+  }
+
+  // Events of the current WAN ip stored as "wan" (read before the lookup answered, or during a failed
+  // lookup) -> "router". Only the last `days`: older ones may be from a time when the address
+  // belonged to somebody else. -> number of updated rows
+  rescopeWanIp(db, { days = 7, now = Date.now() } = {}) {
+    if (!this.wanIp) return 0
+    const from = new Date(now - days * 86400e3).toISOString()
+    return Number(db.prepare("UPDATE events SET ip_scope = 'router' WHERE src_ip = ? AND ip_scope = 'wan' AND ts >= ?")
+      .run(this.wanIp, from).changes)
   }
 
   stop() { clearInterval(this.timer) }
