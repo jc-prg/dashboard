@@ -34,7 +34,7 @@ export default function Timeline({ buckets, bucket = '1h' }) {
         <text x={W} y={H + 13} textAnchor="end" className="fill-gray-400 text-[10px]">{label(buckets[buckets.length - 1].t)}</text>
         <text x={W} y="10" textAnchor="end" className="fill-gray-400 text-[10px]">max {max}</text>
       </svg>
-      <figcaption className="flex flex-wrap gap-3 text-[11px] text-gray-500 dark:text-gray-400">
+      <figcaption className="mt-3 flex flex-wrap justify-center gap-3 text-[11px] text-gray-500 dark:text-gray-400">
         {SEVERITIES.map(k => (
           <span key={k} className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: FILL[k] }} />{k}</span>
         ))}
