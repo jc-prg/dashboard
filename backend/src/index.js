@@ -62,7 +62,10 @@ const twoFaSendLimiter = rateLimit({
 })
 
 const app = express()
-app.set('trust proxy', 1) // trust only the nearest proxy (nginx); prevents X-Forwarded-For spoofing
+// Trust only the nearest proxy (the frontend nginx). It resolves the real client ip itself
+// (TRUSTED_PROXY_CIDR) and sends exactly one X-Forwarded-For value — do not raise this to 2,
+// that would let LAN clients calling the frontend directly spoof their ip (e.g. loopback → no 2FA).
+app.set('trust proxy', 1)
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
 

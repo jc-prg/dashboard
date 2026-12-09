@@ -116,6 +116,7 @@ Settings in `.env`:
 | Variable               | Description                                                     |
 |------------------------|-----------------------------------------------------------------|
 | `INTRANET_CIDR`        | IPv4 range that bypasses 2FA, e.g. `192.168.1.0/24`             |
+| `TRUSTED_PROXY_CIDR`   | Reverse proxy allowed to pass on the client IP (see below)      |
 | `TWO_FA_EMAIL`         | Recipient of the verification codes                             |
 | `TWO_FA_VALIDITY_DAYS` | How long a verified device stays trusted (default: 30)          |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Mail server used to send the codes |
@@ -137,6 +138,13 @@ location /folder/ {
 ```
 
 If the proxy doesn't redirect `/folder` to `/folder/`, the page adds the trailing slash itself.
+
+**Client IP behind a proxy:** set `TRUSTED_PROXY_CIDR` in `.env` to the address the proxy connects
+from (as the frontend container sees it — check the first field in `docker compose logs frontend`).
+Only that address may pass on the client IP and scheme. Without it, every request through the proxy
+appears to come from the proxy: all internet clients share one rate-limit bucket, `INTRANET_CIDR`
+is matched against the proxy's address, and the 2FA cookie is set without the `Secure` flag. Never
+put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone coming through it.
 
 ## Architecture
 

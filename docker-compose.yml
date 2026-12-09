@@ -46,6 +46,9 @@ services:
       # TLS: place cert.pem + key.pem here to enable HTTPS automatically.
       # Leave the directory empty to run HTTP only (suitable behind a TLS-terminating proxy).
       - ./config/certs:/etc/nginx/certs:ro
+    environment:
+      # IP/CIDR of the reverse proxy in front of the dashboard (see .env.example)
+      - TRUSTED_PROXY_CIDR=${TRUSTED_PROXY_CIDR:-}
     depends_on:
       - backend
     networks:
