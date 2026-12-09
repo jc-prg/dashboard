@@ -9,6 +9,7 @@ A personal developer dashboard for tracking projects, servers, and tools — wit
 - Remote actions via SSH: `reboot` for servers, `restart` for Docker Compose services
 - Add, edit, and delete items through the UI — changes write back to `items.yml`
 - HTTP Basic Auth on all routes
+- Two-factor authentication via email code for access from outside the intranet, with trusted devices
 - Dark mode, PWA support, connection loss detection
 - Action audit log
 
@@ -16,7 +17,8 @@ A personal developer dashboard for tracking projects, servers, and tools — wit
 
 ```bash
 cp .env.example .env
-# edit .env: set DASHBOARD_USER and DASHBOARD_PASSWORD
+# edit .env: set DASHBOARD_USER and DASHBOARD_PASSWORD,
+#            plus INTRANET_CIDR, TWO_FA_EMAIL and SMTP_* for two-factor authentication
 cp config/items.yml.sample config/items.yml
 # edit config/items.yml to add your items
 docker compose up -d
@@ -96,6 +98,28 @@ For server reboot to work, the SSH user needs passwordless sudo for reboot:
 pi ALL=(ALL) NOPASSWD: /sbin/reboot
 ```
 
+### Two-factor authentication
+
+Access from outside the intranet requires a second factor in addition to the Basic Auth login:
+
+1. After a successful login, the dashboard asks for a verification code.
+2. A 6-digit code is sent to `TWO_FA_EMAIL` via SMTP. It is valid for 10 minutes.
+3. Once the code is entered, the device is trusted for `TWO_FA_VALIDITY_DAYS` days (HttpOnly cookie)
+   and no further codes are needed on it until then.
+
+Requests from `INTRANET_CIDR` and from localhost skip the second factor. If `INTRANET_CIDR` is
+empty, 2FA is required for all other addresses. Trusted devices are stored in
+`config/2fa-tokens.json`; delete this file to revoke all of them.
+
+Settings in `.env`:
+
+| Variable               | Description                                                     |
+|------------------------|-----------------------------------------------------------------|
+| `INTRANET_CIDR`        | IPv4 range that bypasses 2FA, e.g. `192.168.1.0/24`             |
+| `TWO_FA_EMAIL`         | Recipient of the verification codes                             |
+| `TWO_FA_VALIDITY_DAYS` | How long a verified device stays trusted (default: 30)          |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Mail server used to send the codes |
+
 ### Running under a subpath / behind a reverse proxy
 
 The frontend uses only relative URLs, so it works at the domain root or under any path prefix
@@ -153,8 +177,13 @@ npm run dev        # Vite dev server
 npm test           # run all tests (vitest)
 ```
 
-After backend changes: `docker compose restart backend`
-After frontend changes: `docker compose restart frontend`
+Source code is copied into the images at build time, so `docker compose restart` does not pick up
+code changes — rebuild instead:
+
+```bash
+docker compose up -d --build backend    # after backend changes
+docker compose up -d --build frontend   # after frontend changes
+```
 
 ## API
 
@@ -163,6 +192,8 @@ All endpoints require `Authorization: Basic <token>`.
 | Method   | Path                            | Description                |
 |----------|---------------------------------|----------------------------|
 | `GET`    | `/api/auth/check`               | Validate credentials       |
+| `POST`   | `/api/auth/2fa/send`            | Email a 2FA code           |
+| `POST`   | `/api/auth/2fa/verify`          | Verify code, trust device  |
 | `GET`    | `/api/items`                    | List all items with status |
 | `POST`   | `/api/items`                    | Create item                |
 | `PUT`    | `/api/items/:id`                | Update item                |
@@ -176,4 +207,5 @@ All endpoints require `Authorization: Basic <token>`.
 - Credentials are stored in `sessionStorage` (cleared on tab close, never in `localStorage`).
 - SSH key paths are restricted to `/app/config/secrets/` — arbitrary paths are rejected by the backend.
 - Only `reboot` and `docker compose restart` are permitted as SSH actions; all other action names are rejected.
+- Outside the intranet, a valid 2FA device cookie is required for all API requests (see [Two-factor authentication](#two-factor-authentication)).
 - The backend refuses to start if `DASHBOARD_USER` or `DASHBOARD_PASSWORD` are not set.
