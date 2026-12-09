@@ -61,19 +61,27 @@ Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
 ## P2 – Collector, Speicherung und Security-Ansicht
 
 **Aufgaben**
-- [ ] `dashboard/seclog/` ausbauen (Grundgerüst mit Tail und Schwärzen kommt aus P1): Offset-Persistenz, Normalizer `nginx-json`, `nextcloud`, `journal`, `secevent`
-- [ ] UTC-Umrechnung, Schwärzen von Pfaden und sudo-Argumenten (`redact.js`), `app` aus dem Verzeichnisnamen
-- [ ] SQLite-Schema, Retention, Backup in `config/seclog-state/`
-- [ ] Regel-Engine mit `classify`, `threshold` (inkl. Duplikat-Abgleich per `request_id`) und `absence`,
-      `security-rules.yml` mit Startregeln. `sequence`/`new_value` werden geladen, bleiben aber inaktiv
-- [ ] Host: `/var/log/seclog/host` und `/var/log/seclog/apps` (Gruppe `seclog`), Unit `seclog-journal`
-      mit Cursor-Datei, nftables `FW-WATCH`
-- [ ] Interne API und Service im Dashboard-Compose, eigene Verzeichnisse `config/seclog-secrets/` und
-      `config/seclog-state/` (in `.gitignore`)
-- [ ] Backend: `routes/security.js`, Env `SECLOG_URL`/`SECLOG_API_TOKEN`
-- [ ] Frontend: `useSecurity`, `SecurityView` mit Tabs, `AlertDetail`, `SecurityBadge`, Menüeintrag,
+- [x] `dashboard/seclog/` ausbauen: Offset-Persistenz (Cursor in der DB, in derselben Transaktion wie die Events),
+      Normalizer `nginx-json`, `nextcloud`, `journal`, `secevent`
+- [x] UTC-Umrechnung, Schwärzen von Pfaden und sudo-Argumenten (`redact.js`), `app` aus dem Verzeichnisnamen
+- [x] SQLite-Schema (`node:sqlite`), Retention, Backup in `config/seclog-state/backup/`
+- [x] Regel-Engine mit `classify`, `threshold` (inkl. Duplikat-Abgleich per `request_id`) und `absence`,
+      `config/seclog/security-rules.yml` mit Startregeln. `sequence`/`new_value` werden geladen, bleiben aber inaktiv
+- [x] Host: `/var/log/seclog/host` und `/var/log/seclog/apps` (Gruppe `seclog`), Unit `seclog-journal`
+      mit Cursor-Datei, nftables `FW-WATCH` (Proxy-Repo `host/debian/`, Ausführen auf .41 offen)
+- [x] Interne API und Service im Dashboard-Compose, `config/seclog-state/` (in `.gitignore`).
+      `config/seclog-secrets/` entfällt vorerst (nur für den Ingest nötig, siehe 04 „Umsetzung P2“)
+- [x] Backend: `routes/security.js`, Env `SECLOG_URL`/`SECLOG_API_TOKEN`
+- [x] Frontend: `useSecurity`, `SecurityView` mit Tabs, `AlertDetail`, `SecurityBadge`, Menüeintrag,
       Deep-Links `#security…` auch über den Login hinweg
-- [ ] Tests: Normalizer-Fixtures, Schwärzen, Regel-Engine, Backend-Route, UI-Komponenten
+- [x] Tests: Normalizer-Fixtures, Schwärzen, Regel-Engine, Backend-Route, UI-Komponenten
+- [ ] Rollout auf .41: `sudo host/debian/install.sh` (Proxy-Repo), in der Dashboard-`.env` `SECLOG_HOST_LOGS`
+      durch `SECLOG_DIR=/var/log/seclog` ersetzen, `SECLOG_WAN_HOST` setzen, `docker compose up -d --build`
+- [ ] Heim-Nextcloud (aus P1 offen): eigenes Log-Verzeichnis, `SECLOG_NEXTCLOUD_LOGS`, ACL für Gruppe `seclog`
+
+Lokal geprüft (Testinstanz, 2026-12-09): alle Punkte unten außer denen, die den echten Host brauchen
+(`seclog-journal`-Neustart, Mobilfunk-Hotspot, 2FA von außen). Die Host-Teile sind mit Wegwerf-Containern
+getestet (nftables-Datei lädt idempotent).
 
 **Akzeptanz**
 - Ein Scanner-Request erscheint nach höchstens 5 s als `http.scan` in der Event-Liste

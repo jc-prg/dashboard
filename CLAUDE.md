@@ -57,14 +57,20 @@ All items are defined in `config/items.yml`, which is volume-mounted into the ba
 
 ### Security logging (`seclog/`)
 
-Separate container (concept: `concepts/security-logging/`, phases P0–P5 in `08-umsetzung-roadmap.md`). P1 state:
-tails the proxy's `access.json` (`src/tail.js`, handles rotation/truncate), redacts paths and drops query strings
-(`src/redact.js`) before keeping records in an in-memory ring buffer (`src/proxyLog.js`), and reads the host's
-fail2ban status file (`src/f2bStatus.js`). Internal API on port 3002 with a bearer token (`SECLOG_API_TOKEN`), no
-published port. Rights separation: seclog mounts only the log directories read-only (never `config/secrets` or
-`config/state`); the backend never mounts the logs. The backend's `routes/security.js` forwards an allowlist of
-GET endpoints and answers `200 {available:false}` when seclog is down (so `apiLimiter` is not hit). Frontend:
-`SecurityView.jsx` + `useSecurity.js` (menu "Security"), polls every 5 s while open.
+Separate container (concept: `concepts/security-logging/`, phases P0–P5 in `08-umsetzung-roadmap.md`,
+deviations in `04-collector-und-regeln.md` "Umsetzung P2"). Pipeline: `inputs/manager.js` + `inputs/fileTail.js`
+(polling, rotation/truncate, cursor stored in the same DB transaction as the events) → `normalizers/*`
+(nginx-json, journal, nextcloud, secevent → SecEvent v1, UTC, `redact.js`) → `enrich.js` (ip_scope, own WAN ip)
+→ `rules/classify.js` → `db.js` (`node:sqlite`, schema migrations via `user_version`) → `rules/detect.js`
+(threshold in memory, rebuilt by `collector.replay()` on start; absence) → `alerts.js` (one open alert per
+rule+group). `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
+Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
+`{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.
+Rights separation: seclog mounts only log directories read-only plus `config/seclog` (ro) and
+`config/seclog-state`; never `config/secrets` or `config/state`; the backend never sees the logs or the DB.
+The backend's `routes/security.js` forwards an allowlist; GETs answer `200 {available:false}` when seclog is
+down (so `apiLimiter` is not hit). Frontend: `SecurityView.jsx` (tabs, hash deep links `#security/…`),
+`components/security/*`, `SecurityBadge.jsx`, `hooks/useSecurity.js`.
 
 ### Management types
 
@@ -92,5 +98,5 @@ All endpoints require Basic auth. Prefix: `/api`
 - `GET /api/items/:id/status` — poll single item status
 - `POST /api/items/:id/action/:action` — trigger SSH action
 - `GET /api/auth/check` — validate credentials
-- `GET /api/security/{stats,raw/proxy,f2b}` — forwarded to seclog
+- `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve, ip, sources, f2b)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`

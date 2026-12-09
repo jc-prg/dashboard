@@ -1,0 +1,144 @@
+# Security rules for seclog (concept: concepts/security-logging/04-collector-und-regeln.md)
+# Reloaded automatically when this file changes. An invalid file is rejected: the previous rules
+# stay active and a seclog.error event appears in the dashboard (Security -> Sources).
+#
+# title:   headline in the dashboard, may contain ip, user, path
+# summary: text for mails (from P3) - only {{app}}, {{apps}}, {{vhost}}, {{count}} allowed
+# advice:  "What to do?" in the alert detail (dashboard only)
+version: 1
+
+lists:
+  scanner_paths: '^/(\.env|\.git|\.aws|\.ssh|\.DS_Store|wp-login\.php|wp-admin|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|vendor/phpunit|cgi-bin|actuator|server-status|boaform|HNAP1|owa|autodiscover|\.well-known/security\.txt\.bak)'
+  scanner_ua: '(zgrab|masscan|nuclei|sqlmap|nikto|gobuster|dirbuster|ffuf|httpx|curl/|python-requests|Go-http-client|^-?$)'
+  admin_users: [ christoph, admin ]
+  # path segments replaced before storing (in addition to the built-in Nextcloud patterns)
+  redact_paths: []
+
+# ---------- stage 1: classification (per event) ----------
+classify:
+  - id: proxy-scanner-ua
+    match: { source: proxy, ua_regex: $scanner_ua, status: [400-499] }
+    add_tags: [ scanner-ua ]
+
+  - id: unexpected-port
+    match: { event: fw.unexpected_port, ip_scope: wan }
+    set:   { severity: high }
+    alert: true
+    group_key: '{{src_ip}}'
+    summary: "Zugriff von außen auf unerwarteten Port"
+    title: "Zugriff von {{src_ip}} auf Port {{data.dport}}/{{data.proto}}"
+    advice: >-
+      Eine Verbindung aus dem Internet hat den Server auf einem anderen Port als 80/443 erreicht.
+      Portfreigaben in der FRITZ!Box prüfen (Internet → Freigaben) und unbekannte Freigaben entfernen.
+
+  - id: ssh-from-wan
+    match: { event: ssh.login, ip_scope: wan }
+    set:   { severity: high }
+    alert: true
+    summary: "SSH-Login aus dem Internet"
+    title: "SSH-Login {{user}} von {{src_ip}}"
+    advice: >-
+      Warst du das (z. B. unterwegs)? Dann quittieren. Sonst: Sitzung beenden (who, pkill -u),
+      authorized_keys prüfen, Key-Fingerprint vergleichen, IP sperren.
+
+  - id: nc-suspicious-login
+    match: { app: nextcloud-home, tags: [suspicious] }
+    set:   { severity: high }
+    alert: true
+    summary: "Verdächtiger Login ({{app}})"
+    title: "Verdächtiger Login {{user}}@{{app}} von {{src_ip}}"
+    advice: "Warst du das? Sonst: Sitzungen in Nextcloud beenden, Passwort ändern, 2FA prüfen."
+
+  - id: admin-change-from-wan
+    match: { event: admin.change, ip_scope: wan }
+    set:   { severity: high }
+    alert: true
+    summary: "Admin-Änderung aus dem Internet ({{app}})"
+    title: "Admin-Änderung {{user}}@{{app}} von {{src_ip}}: {{msg}}"
+
+  - id: sudo-failed
+    match: { event: priv.sudo, severity: medium }
+    alert: true
+    group_key: '{{user}}'
+    summary: "Fehlgeschlagene sudo-Nutzung"
+    title: "sudo fehlgeschlagen für {{user}}: {{data.cmd}}"
+    advice: "Tippfehler beim Passwort? Dann quittieren. Sonst prüfen, wer auf dem Server angemeldet ist."
+
+# ---------- stage 2: detection (patterns -> alerts) ----------
+detect:
+  - id: auth-bruteforce-ip
+    type: threshold
+    match: { event: [auth.failed, auth.2fa_failed, http.unauthorized] }
+    exclude_duplicates: true             # proxy 401 + app auth.failed of one request count once
+    group_by: [ src_ip ]
+    threshold: { count: 10, window: 5m }
+    severity: medium
+    summary: "Fehlanmeldungen über Schwelle ({{apps}})"
+    title: "{{count}} Fehlanmeldungen von {{src_ip}} ({{apps}})"
+    advice: >-
+      Viele fehlgeschlagene Anmeldungen von einer IP. Eigenes Gerät mit altem Passwort (z. B. Nextcloud-Client)?
+      Sonst prüfen, ob fail2ban die IP sperrt, und ggf. per Hand sperren.
+
+  - id: auth-bruteforce-user
+    type: threshold
+    match: { event: auth.failed }
+    group_by: [ app, user ]
+    distinct: src_ip
+    threshold: { count: 5, window: 30m }
+    severity: high
+    summary: "Verteilter Angriff auf ein Konto ({{app}})"
+    title: "Verteilter Angriff auf Konto {{user}} ({{app}}) aus {{count}} IPs"
+    advice: "Ein Konto wird von vielen IPs angegriffen. Passwort prüfen bzw. ändern und 2FA sicherstellen."
+
+  - id: scan-burst
+    type: threshold
+    match: { event: [http.scan, http.recon], ip_scope: wan }
+    group_by: [ src_ip ]
+    threshold: { count: 20, window: 10m }
+    severity: low
+    summary: "Scan-Welle"
+    title: "Scan von {{src_ip}}: {{count}} Probe-Requests"
+    advice: "Automatisierter Scanner. Normalerweise nichts zu tun, fail2ban (nginx-sec-scan) sperrt solche IPs."
+
+  - id: ratelimit-storm
+    type: threshold
+    match: { event: http.ratelimited }
+    group_by: [ vhost ]
+    threshold: { count: 200, window: 5m }
+    severity: medium
+    summary: "Rate-Limit-Sturm ({{vhost}})"
+    title: "Rate-Limit-Sturm auf {{vhost}} ({{count}}× 429)"
+
+  - id: source-silent
+    type: absence
+    sources:
+      - { app: proxy,          max_silence: 30m }   # the proxy always has traffic
+      - { app: host,           max_silence: 30m }   # heartbeat every minute (seclog-f2b-status)
+      - { app: nextcloud-home, max_silence: 24h }   # only once its log is mounted
+    severity: medium
+    summary: "Quelle {{app}} liefert keine Daten"
+    title: "Quelle {{app}} liefert seit {{silence}} keine Daten"
+    advice: >-
+      Läuft die Quelle? proxy: docker ps / log/access.json. host: systemctl status seclog-journal
+      seclog-f2b-status.timer. Ein unerwartetes Verstummen kann auch Manipulation bedeuten.
+
+  # --- from P4 on (rule types sequence / new_value): loaded, but inactive ---
+  - id: login-after-failures
+    type: sequence
+    group_by: [ src_ip ]
+    steps:
+      - { match: { event: auth.failed }, min_count: 5 }
+      - { match: { event: auth.success } }
+    window: 30m
+    severity: critical
+    summary: "Erfolgreicher Login nach Fehlversuchsserie ({{app}})"
+    title: "Erfolgreicher Login von {{src_ip}} nach {{count}} Fehlversuchen ({{user}}@{{app}})"
+
+  - id: new-login-origin
+    type: new_value
+    match: { event: [auth.success, ssh.login], ip_scope: wan }
+    key: [ app, user, src_ip ]
+    learning_period: 14d
+    severity: medium
+    summary: "Login von neuer IP ({{app}})"
+    title: "Login von neuer IP: {{user}}@{{app}} von {{src_ip}}"

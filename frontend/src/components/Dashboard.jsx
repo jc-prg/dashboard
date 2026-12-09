@@ -9,7 +9,8 @@ import FilterMenu from './FilterMenu'
 import HeaderMenu from './HeaderMenu'
 import ItemFormModal from './ItemFormModal'
 import AuditLogModal from './AuditLogModal'
-import SecurityView from './SecurityView'
+import SecurityView, { parseSecurityHash } from './SecurityView'
+import SecurityBadge from './SecurityBadge'
 import ComposeView from './ComposeView'
 import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
@@ -23,7 +24,8 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   const [detailsItem, setDetailsItem] = useState(null)
   const [itemDetailsItem, setItemDetailsItem] = useState(null)
   const [showLog, setShowLog] = useState(false)
-  const [showSecurity, setShowSecurity] = useState(false)
+  // a deep link (#security/alert/<id>, e.g. from a mail) survives login and 2FA: the hash stays in the url
+  const [showSecurity, setShowSecurity] = useState(() => parseSecurityHash(window.location.hash) !== null)
   const [showCompose, setShowCompose] = useState(false)
   const [importError, setImportError] = useState(null)
   const importInputRef = useRef(null)
@@ -108,6 +110,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
           >
             ↻
           </button>
+          <SecurityBadge token={token} onClick={() => setShowSecurity(true)} />
           <HeaderMenu
             onAddItem={openAdd}
             onRefreshStatus={refresh}

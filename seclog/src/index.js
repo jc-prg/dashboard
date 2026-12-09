@@ -1,33 +1,90 @@
 'use strict'
 
-const { Tail } = require('./tail')
-const { ProxyLog } = require('./proxyLog')
-const { createServer } = require('./server')
+const path = require('path')
+const { openDb, transaction } = require('./db')
+const { RulesStore } = require('./rules/loader')
+const { Enricher } = require('./enrich')
+const { NORMALIZERS } = require('./normalizers')
+const { Collector } = require('./collector')
+const { InputManager, loadInputs } = require('./inputs/manager')
+const { readF2bStatus, diffBans } = require('./f2bStatus')
+const { Maintenance } = require('./maintenance')
+const { createApi } = require('./api')
 
-const PORT = parseInt(process.env.PORT || '3002', 10)
-const TOKEN = process.env.SECLOG_API_TOKEN
-const PROXY_LOG = process.env.SECLOG_PROXY_LOG || '/logs/proxy/access.json'
-const F2B_STATUS = process.env.SECLOG_F2B_STATUS || '/logs/host/f2b-status.json'
-const BUFFER = parseInt(process.env.SECLOG_RAW_BUFFER || '1000', 10)
+const env = process.env
+const PORT = parseInt(env.PORT || '3002', 10)
+const TOKEN = env.SECLOG_API_TOKEN
+const CONFIG_DIR = env.SECLOG_CONFIG_DIR || '/app/config/seclog'
+const STATE_DIR = env.SECLOG_STATE_DIR || '/app/state'
+const F2B_STATUS = env.SECLOG_F2B_STATUS || '/logs/seclog/host/f2b-status.json'
 
 if (!TOKEN || TOKEN.length < 16) {
   console.error('ERROR: SECLOG_API_TOKEN is missing or too short (create one with: openssl rand -hex 32)')
   process.exit(1)
 }
 
-const proxyLog = new ProxyLog({ size: BUFFER })
-let lastError = null
-const proxyTail = new Tail(PROXY_LOG, {
-  onLine: line => proxyLog.addLine(line),
-  onError: err => {
-    if (err.message !== lastError) console.error(`[seclog] ${PROXY_LOG}: ${err.message}`)
-    lastError = err.message
+const db = openDb(path.join(STATE_DIR, 'security.db'))
+const enricher = Enricher.fromEnv(env)
+let collector
+const rulesStore = new RulesStore(path.join(CONFIG_DIR, 'security-rules.yml'), {
+  onLoad: () => {
+    console.log('[seclog] rules loaded')
+    if (collector) console.log(`[seclog] threshold counters rebuilt from ${collector.replay()} events`)
   },
-}).start()
+  onError: msg => {
+    console.error(`[seclog] ${msg}`)
+    if (collector) transaction(db, () => collector.internalEvent('seclog.error', 'medium', msg, { component: 'rules' }))
+  },
+})
+rulesStore.reload()
+if (!rulesStore.rules) {
+  console.error('ERROR: no valid rules - seclog does not start without them')
+  process.exit(1)
+}
 
-const app = createServer({ token: TOKEN, proxyLog, proxyTail, proxyPath: PROXY_LOG, f2bPath: F2B_STATUS })
+collector = new Collector({ db, rulesStore, enricher, normalizers: NORMALIZERS, host: env.SECLOG_HOST_NAME || 'srv41' })
+console.log(`[seclog] threshold counters rebuilt from ${collector.replay()} events`)
+
+const inputs = new InputManager({ db, collector, inputs: loadInputs(path.join(CONFIG_DIR, 'inputs.yml'), NORMALIZERS) })
+const maintenance = new Maintenance({
+  db, backupDir: path.join(STATE_DIR, 'backup'),
+  retention: {
+    events: Number(env.SECLOG_RETENTION_EVENTS_DAYS) || 90,
+    stats: Number(env.SECLOG_RETENTION_STATS_DAYS) || 365,
+    alerts: Number(env.SECLOG_RETENTION_ALERTS_DAYS) || 365,
+  },
+})
+
+enricher.start()
+rulesStore.start()
+inputs.start()
+
+// every minute: absence rules, fail2ban bans, counter cleanup, maintenance
+function minutely() {
+  try {
+    transaction(db, () => {
+      collector.checkSources(inputs.lastSeen())
+      diffBans(db, readF2bStatus(F2B_STATUS), collector)
+    })
+    collector.detector.prune(rulesStore.rules)
+    maintenance.tick()
+  } catch (err) {
+    console.error(`[seclog] scheduler: ${err.message}`)
+  }
+}
+setTimeout(minutely, 15 * 1000)
+setInterval(minutely, 60 * 1000)
+
+const app = createApi({ token: TOKEN, db, inputs, rulesStore, enricher, f2bPath: F2B_STATUS })
 app.listen(PORT, () => {
   console.log(`seclog listening on port ${PORT}`)
-  console.log(`proxy log: ${PROXY_LOG} (${proxyTail.status.present ? 'present' : 'not found yet'})`)
-  console.log(`fail2ban status: ${F2B_STATUS}`)
+  for (const s of inputs.sources()) console.log(`  input ${s.path} (${s.normalizer}, ${s.app}): ${s.present ? `present, ${s.lines} lines read` : 'not found (yet)'}`)
 })
+
+function shutdown() {
+  inputs.stop()
+  db.close()
+  process.exit(0)
+}
+process.on('SIGTERM', shutdown)
+process.on('SIGINT', shutdown)

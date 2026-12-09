@@ -385,3 +385,21 @@ Die Leserechte auf Host-Logs über die Gruppe `seclog` (GID 1500) vergeben, die 
 `group_add` bekommt. Für Nextcloud-Logs, die UID 33 gehören, eine ACL setzen:
 `setfacl -m g:seclog:rx /srv/nextcloud/log && setfacl -d -m g:seclog:r /srv/nextcloud/log`
 (Default-ACL, damit auch rotierte Dateien lesbar bleiben). Den Collector **nicht** als root laufen lassen.
+
+## Umsetzung P2 – Abweichungen vom Konzept (2026-12-09)
+
+| Thema | Umgesetzt | Grund |
+|-------|-----------|-------|
+| SQLite-Modul | `node:sqlite` (in Node 22 eingebaut) statt `better-sqlite3` | Kein natives Modul, das im Image auf dem Raspberry Pi kompiliert werden müsste |
+| Konfiguration | `config/seclog/security-rules.yml` und `config/seclog/inputs.yml`, als **Verzeichnis** gemountet | Ein einzeln gemounteter File-Bind behält nach dem Speichern mit einem Editor die alte Inode, Hot Reload würde nicht greifen |
+| fail2ban-Bans | `f2b.ban`/`f2b.unban` aus dem Vergleich der Status-Datei (`f2b-status.json`, jede Minute) | fail2ban schreibt unter Debian nach `/var/log/fail2ban.log`, nicht ins Journal. Der erste Lauf merkt sich nur den Stand |
+| Quelle `host` | Heartbeat jede Minute (`SyslogIdentifier=seclog-heartbeat` am Status-Timer), `max_silence: 30m` | Ohne Heartbeat wäre der Journal-Export an ruhigen Tagen still, und `source-silent` könnte einen toten Export nicht von „keine SSH-Logins“ unterscheiden |
+| sshd unter Debian | Journal-Filter auf `ssh.service` **und** `sshd.service`, Identifier `sshd`/`sshd-session` | Debian nennt die Unit `ssh.service`, OpenSSH ≥ 9.8 loggt als `sshd-session` |
+| FW-WATCH | Eigene Unit `seclog-fw-watch.service` (`nft -f`), **nicht** `nftables.service`. LAN-Set alle RFC1918-Netze | `/etc/nftables.conf` beginnt mit `flush ruleset` und würde die Docker-Regeln löschen |
+| Duplikate Proxy/App | Zählung per `request_id` direkt in der Threshold-Regel, kein 10-s-Warten. `data.dup_of` nur zur Anzeige | Einfacher und unabhängig von der Reihenfolge, in der die Dateien gelesen werden |
+| Offener Alert | Weitere gezählte Treffer erhöhen `count` auch unterhalb der Schwelle | „Mit steigendem count“: der laufende Angriff bleibt ein Alert |
+| `unexpected-port` | Nur `ip_scope: wan` | Hairpin-Zugriffe über die eigene WAN-IP sind kein Fremdzugriff |
+| Startregel `sudo-failed` | Neu: fehlgeschlagenes sudo → Alert (medium) | Fehlte im Konzept, obwohl `priv.sudo` medium erzeugt wird |
+| Ingest (`POST /ingest`) | Nicht umgesetzt, `config/seclog-secrets/` entfällt vorerst | Optional, aktuell keine Quelle außerhalb von .41 |
+| GeoIP | Nicht umgesetzt (P5) | – |
+| Ansicht | Tabs Overview · Alerts · Events · Sources. fail2ban-Jails im Tab Sources. „Einstellungen“ kommt mit P3 | – |

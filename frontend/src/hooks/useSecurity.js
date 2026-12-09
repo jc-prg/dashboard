@@ -1,48 +1,49 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 
-export const POLL_MS = 5000
+// Data of the Security view (proxied by the backend to seclog). The backend answers GETs with
+// {available:false} when seclog is down or not configured.
 
-async function get(path, token) {
-  const res = await fetch(path, { headers: { Authorization: `Basic ${token}` }, cache: 'no-cache' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+export async function securityGet(token, path) {
+  const res = await fetch(`api/security${path}`, { headers: { Authorization: `Basic ${token}` }, cache: 'no-cache' })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { status: res.status })
+  return body
 }
 
-// Security view data (P1: raw proxy log + fail2ban status), polled while the view is open.
-// The backend answers {available:false} when seclog is down or not configured.
-export function useSecurity(token, { minStatus = 0, limit = 200 } = {}) {
-  const [state, setState] = useState({ loading: true, available: true, reason: null, error: null, stats: null, entries: [], f2b: null })
-  const active = useRef(true)
+export async function securityPost(token, path, data = {}) {
+  const res = await fetch(`api/security${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(body.error || `HTTP ${res.status}`), { status: res.status })
+  return body
+}
+
+// GET with optional polling. path === null: nothing is loaded.
+export function useSecurityGet(token, path, { interval = 0 } = {}) {
+  const [state, setState] = useState({ data: null, error: null, loading: path !== null })
+  const current = useRef(path)
+  current.current = path
 
   const load = useCallback(async () => {
+    if (path === null) return
     try {
-      const [stats, raw, f2b] = await Promise.all([
-        get('api/security/stats', token),
-        get(`api/security/raw/proxy?limit=${limit}&min_status=${minStatus}`, token),
-        get('api/security/f2b', token),
-      ])
-      if (!active.current) return
-      const down = [stats, raw, f2b].find(r => r.available === false)
-      setState({
-        loading: false,
-        available: !down,
-        reason: down?.reason || null,
-        error: null,
-        stats: down ? null : stats,
-        entries: down ? [] : raw.entries || [],
-        f2b: down ? null : f2b,
-      })
+      const data = await securityGet(token, path)
+      if (current.current === path) setState({ data, error: null, loading: false })
     } catch (err) {
-      if (active.current) setState(s => ({ ...s, loading: false, error: err.message }))
+      if (current.current === path) setState(s => ({ ...s, error: err.message, loading: false }))
     }
-  }, [token, minStatus, limit])
+  }, [token, path])
 
   useEffect(() => {
-    active.current = true
+    setState(s => ({ ...s, loading: path !== null }))
     load()
-    const id = setInterval(load, POLL_MS)
-    return () => { active.current = false; clearInterval(id) }
-  }, [load])
+    if (!interval || path === null) return undefined
+    const id = setInterval(load, interval)
+    return () => clearInterval(id)
+  }, [load, interval, path])
 
-  return { ...state, refresh: load }
+  return { ...state, unavailable: state.data?.available === false ? (state.data.reason || 'seclog not reachable') : null, reload: load }
 }
