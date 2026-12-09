@@ -34,18 +34,23 @@ function normalizeIp(ip) {
   return mapped ? mapped[1] : v
 }
 
-// lan: configured private ranges (+ current own WAN ip: hairpin NAT), loopback, else wan
+// lan: configured private ranges (+ current own WAN ip: hairpin NAT), loopback, else wan.
+// Addresses that only exist on the local link are always lan, whatever SECLOG_LAN_CIDRS says:
+// 0.0.0.0/8 (e.g. a DHCP client without an address yet), link-local, multicast and broadcast are never
+// routed in from the internet - as "wan" they caused false alarms (unexpected-port, DHCP on 67/udp).
 function ipScope(ip, { lanCidrs, wanIp }) {
   const v = normalizeIp(ip)
   if (!v) return null
   if (v === '::1' || inCidrs(v, LOOPBACK)) return 'loopback'
   if (wanIp && v === wanIp) return 'lan'
-  if (inCidrs(v, lanCidrs)) return 'lan'
+  if (inCidrs(v, lanCidrs) || inCidrs(v, LOCAL_ONLY)) return 'lan'
+  if (v === '::' || /^ff[0-9a-f]{2}:/i.test(v)) return 'lan'
   if (/^f[cd][0-9a-f]{2}:/i.test(v) || /^fe[89ab][0-9a-f]:/i.test(v)) return 'lan'
   return 'wan'
 }
 
 const LOOPBACK = [parseCidr('127.0.0.0/8')]
+const LOCAL_ONLY = ['0.0.0.0/8', '169.254.0.0/16', '224.0.0.0/4', '255.255.255.255/32'].map(parseCidr)
 const PRIVATE = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'].map(parseCidr)
 
 function isPrivate(ip) {

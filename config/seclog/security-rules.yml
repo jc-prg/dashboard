@@ -3,7 +3,7 @@
 # stay active and a seclog.error event appears in the dashboard (Security -> Sources).
 #
 # title:   headline in the dashboard, may contain ip, user, path
-# summary: text for mails (from P3) - only {{app}}, {{apps}}, {{vhost}}, {{count}} allowed
+# summary: text for mails - only {{app}}, {{apps}}, {{vhost}}, {{count}} allowed
 # advice:  "What to do?" in the alert detail (dashboard only)
 version: 1
 
@@ -19,6 +19,13 @@ classify:
   - id: proxy-scanner-ua
     match: { source: proxy, ua_regex: $scanner_ua, status: [400-499] }
     add_tags: [ scanner-ua ]
+
+  # DHCP clients without an address send DISCOVER/REQUEST from 0.0.0.0:68 to 255.255.255.255:67 - LAN
+  # broadcast, never from the internet (seen as "Zugriff von 0.0.0.0 auf Port 67/udp"). Must stay
+  # before unexpected-port. DHCP from a real public ip on 67/68 is NOT dropped and still alerts.
+  - id: fw-dhcp-broadcast
+    match: { event: fw.unexpected_port, src_ip: 0.0.0.0, data.proto: udp, data.dport: [67, 68] }
+    drop: true
 
   - id: unexpected-port
     match: { event: fw.unexpected_port, ip_scope: wan }
@@ -55,6 +62,9 @@ classify:
     alert: true
     summary: "Admin-Änderung aus dem Internet ({{app}})"
     title: "Admin-Änderung {{user}}@{{app}} von {{src_ip}}: {{msg}}"
+    advice: >-
+      Eine Admin-Aktion kam aus dem Internet statt aus dem LAN. Warst du das (unterwegs)? Dann quittieren.
+      Sonst: Änderung prüfen und rückgängig machen, Passwort des Kontos ändern, Sitzungen beenden.
 
   - id: sudo-failed
     match: { event: priv.sudo, severity: medium }
@@ -108,6 +118,9 @@ detect:
     severity: medium
     summary: "Rate-Limit-Sturm ({{vhost}})"
     title: "Rate-Limit-Sturm auf {{vhost}} ({{count}}× 429)"
+    advice: >-
+      Sehr viele Anfragen wurden vom Rate-Limit abgewiesen. Top-IPs in der Übersicht prüfen: ein Bot
+      oder ein eigener Client in einer Schleife (z. B. Sync)? Fremde IPs ggf. per Hand sperren.
 
   - id: source-silent
     type: absence
@@ -133,6 +146,9 @@ detect:
     severity: critical
     summary: "Erfolgreicher Login nach Fehlversuchsserie ({{app}})"
     title: "Erfolgreicher Login von {{src_ip}} nach {{count}} Fehlversuchen ({{user}}@{{app}})"
+    advice: >-
+      Nach vielen Fehlversuchen war ein Login erfolgreich - möglicherweise wurde ein Passwort erraten.
+      Warst du das nicht: sofort Passwort ändern, Sitzungen beenden, IP sperren, 2FA prüfen.
 
   - id: new-login-origin
     type: new_value
@@ -142,3 +158,4 @@ detect:
     severity: medium
     summary: "Login von neuer IP ({{app}})"
     title: "Login von neuer IP: {{user}}@{{app}} von {{src_ip}}"
+    advice: "Login von einer bisher unbekannten IP. Warst du das (neues Netz, Mobilfunk)? Dann quittieren, sonst Passwort ändern."
