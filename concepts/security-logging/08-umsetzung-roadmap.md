@@ -1,0 +1,171 @@
+# 08 – Umsetzung: Phasen und Akzeptanzkriterien
+
+Jede Phase bringt für sich schon Nutzen und lässt sich getrennt ausrollen. Entwickelt wird in
+`/projects/test/*`, ausgerollt nach `/projects/prod/*`.
+
+## P0 – Client-IP-Kette im Dashboard (bestehendes Problem, zuerst)
+
+Unabhängig vom Security Logging: Das Backend sieht heute statt der Client-IP die IP des zentralen
+Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
+
+**Aufgaben**
+- [x] Frontend-nginx löst die Client-IP selbst auf (`TRUSTED_PROXY_CIDR`, realip), Backend bleibt `trust proxy 1`
+- [x] `X-Forwarded-Proto` nur vom vertrauten Proxy übernehmen (Secure-Cookie)
+- [ ] prod: `TRUSTED_PROXY_CIDR` setzen (Adresse aus `docker compose logs frontend`), Frontend neu bauen
+- [ ] prod-`.env`: `INTRANET_CIDR` prüfen. Weder die Absender-IP des Proxys noch ein Docker-Netz darf darin liegen
+- [ ] Optional: Port 85 per Host-Firewall auf LAN und Proxy beschränken
+
+**Akzeptanz**
+- Zugriff über Mobilfunk: `req.ip` ist die Mobilfunk-IP, nicht `172.x` oder `192.168.1.41`
+- Zugriff über Mobilfunk verlangt 2FA
+- Das 2FA-Cookie hat das Flag `Secure` (Browser-Devtools)
+- Fehlversuche von einer IP sperren nicht den Zugang von einer anderen IP
+
+## P1 – Proxy-JSON-Log und fail2ban (Abwehr)
+
+**Aufgaben**
+- [ ] `nginx.conf`: `log_format sec_json` plus zweites `access_log` ([03](03-quellen-proxy-host.md) §1.1)
+- [ ] `domain.conf` und weitere Templates: `X-Request-ID`. Danach `./create`
+- [ ] `docker-compose.yml`: Mount `${NGINX_LOGS:-./log}:/var/log/nginx`. `.env.sample` ergänzen
+- [ ] Host: Gruppe `seclog` (GID 1500) anlegen, `log/` mit `chgrp seclog`, Modus `2750`
+- [ ] Logrotate für `log/*.json`, Containername im `postrotate` prüfen
+- [ ] fail2ban installieren. Filter `nginx-sec-auth` (nur Login-Pfade) und `nginx-sec-scan`, beide mit
+      `%%z` im `datepattern`. Jails inkl. `sshd` und `recidive`, `ignorecommand` für die eigene WAN-IP
+- [ ] **Erste Woche nur protokollieren** (`banaction = dummy`), täglich `fail2ban-client status` prüfen.
+      Danach auf `DOCKER-USER` umstellen, zuerst mit `bantime = 5m`
+- [ ] Heim-Nextcloud: `trusted_proxies` (nur Proxy-IP, feste Container-IP), eigenes Log-Verzeichnis,
+      Jail `nextcloud`. Upstream-IP in `PROXY_DOMAINS` prüfen (.54 → .41?)
+- [ ] Proxy-README aktualisieren (Rate-Limit-Werte, Logs)
+
+**Akzeptanz**
+- `tail -1 log/access.json | jq .` liefert gültiges JSON mit `vhost`, `request_id` und `limit_req`
+- `fail2ban-regex log/access.json /etc/fail2ban/filter.d/nginx-sec-auth.conf` findet Testzeilen mit
+  korrekter Zeit (nicht eine Stunde versetzt)
+- Ein abgelaufenes 2FA-Cookie im Dashboard (viele 403 beim Polling) führt **nicht** zu einem Treffer
+  in `nginx-sec-auth`
+- Ein Zugriff aus dem LAN über den öffentlichen Namen (Hairpin, Quelle = eigene WAN-IP) wird nicht gesperrt
+- Nach der Umstellung: `curl https://todo.jean-claude.de/.env` von einer WAN-IP dreimal hintereinander →
+  IP steht in `fail2ban-client status nginx-sec-scan`, der vierte Request läuft in einen Timeout
+- Nextcloud-Log zeigt bei `remoteAddr` die Client-IP und nicht `172.x`
+- `docker compose logs proxy` funktioniert weiterhin (stdout unverändert)
+
+## P2 – Collector, Speicherung und Security-Ansicht
+
+**Aufgaben**
+- [ ] `dashboard/seclog/` anlegen: Tail, Normalizer `nginx-json`, `nextcloud`, `journal`, `secevent`
+- [ ] UTC-Umrechnung, Schwärzen von Pfaden und sudo-Argumenten (`redact.js`), `app` aus dem Verzeichnisnamen
+- [ ] SQLite-Schema, Retention, Backup in `config/seclog-state/`
+- [ ] Regel-Engine mit `classify`, `threshold` (inkl. Duplikat-Abgleich per `request_id`) und `absence`,
+      `security-rules.yml` mit Startregeln. `sequence`/`new_value` werden geladen, bleiben aber inaktiv
+- [ ] Host: `/var/log/seclog/host` und `/var/log/seclog/apps` (Gruppe `seclog`), Unit `seclog-journal`
+      mit Cursor-Datei, nftables `FW-WATCH`
+- [ ] Interne API und Service im Dashboard-Compose, eigene Verzeichnisse `config/seclog-secrets/` und
+      `config/seclog-state/` (in `.gitignore`)
+- [ ] Backend: `routes/security.js`, Env `SECLOG_URL`/`SECLOG_API_TOKEN`
+- [ ] Frontend: `useSecurity`, `SecurityView` mit Tabs, `AlertDetail`, `SecurityBadge`, Menüeintrag,
+      Deep-Links `#security…` auch über den Login hinweg
+- [ ] Tests: Normalizer-Fixtures, Schwärzen, Regel-Engine, Backend-Route, UI-Komponenten
+
+**Akzeptanz**
+- Ein Scanner-Request erscheint nach höchstens 5 s als `http.scan` in der Event-Liste
+- 10 Fehllogins in 5 min von einer IP ergeben genau **einen** offenen Alert `auth-bruteforce-ip`
+  mit steigendem `count`. Proxy-401 und App-Event desselben Requests zählen einmal
+- Ein Neustart von `seclog` erzeugt weder doppelte noch fehlende Events (Cursor greift)
+- Nach Logrotate (inkl. `copytruncate`) liest `seclog` weiter
+- Ein Neustart von `seclog-journal` hinterlässt keine Lücke im Host-Journal-Export
+- `/api/security/*` liefert ohne Basic-Auth 401, von außen ohne 2FA-Cookie 403
+- Ist `seclog` gestoppt, zeigt das Dashboard „seclog nicht erreichbar“, und nach 15 min Polling ist der
+  eigene Zugang nicht durch `apiLimiter` gesperrt
+- `seclog` ist von außerhalb von `dashboard_net` nicht erreichbar (`curl 192.168.1.41:3002` schlägt fehl)
+- `docker compose exec seclog ls /app/config/secrets` zeigt keine SSH-Keys; das Backend sieht `security.db` nicht
+- Ein Nextcloud-Freigabelink (`/s/<token>`) mit 404 erscheint in der Datenbank als `/s/[token]`
+- `sudo mysql -pgeheim` erscheint als `priv.sudo` mit `data.cmd=/usr/bin/mysql`, ohne Argumente
+- SSH-Login von außen über einen Mobilfunk-Hotspot erzeugt `ssh.login` mit `ip_scope=wan` und severity high
+
+## P3 – Mail-Alerting (Zusammenfassung + Link)
+
+**Aufgaben**
+- [ ] `mailer.js` aus `backend/src/twoFactor.js` extrahieren. 2FA-Versand darauf umstellen und Tests anpassen
+- [ ] seclog: Entscheidung Sofort/Digest/Unterdrücken, Cooldown, Stundenlimit, Ruhezeit, Retries
+- [ ] `mailText.js`: Mails nur aus `severity`, `rule_id`, `summary`, `count`, Zeitraum und Link
+- [ ] Loader: `summary` mit unerlaubten Platzhaltern ablehnen
+- [ ] Digest-Scheduler inklusive „Alles ruhig“-Mail
+- [ ] UI: Tab „Einstellungen“ mit Test-Mail-Button, Regel-Overrides, Empfänger nur als Anzeige
+- [ ] `summary`- und `advice`-Texte für alle Startregeln
+
+**Akzeptanz**
+- Test-Alert `high` kommt binnen 1 min als Mail an. Der Link öffnet nach Login und 2FA genau diesen Alert
+- Keine Mail (Sofort, Sammel, Digest, Test) enthält eine IP-Adresse, einen Benutzernamen oder einen Pfad
+  (automatischer Test und Stichprobe im Postfach)
+- Ein `medium`-Alert erscheint erst im Digest am nächsten Morgen
+- Während der Ruhezeit kommt ein `high` nicht sofort, ein `critical` schon
+- 50 Alerts in 10 min führen zu höchstens 10 Einzelmails plus einer Sammelmail
+- `PUT /api/security/settings` mit geändertem Empfänger ändert den Empfänger nicht
+- Bei falschen SMTP-Daten zeigt der Header „Mailversand gestört“, und der Alert hat `mail_state=failed`
+- Die 2FA-Mail des Dashboards funktioniert unverändert
+
+## P4 – Weitere Regeltypen und eigene Apps
+
+**Aufgaben**
+- [ ] Regeltypen `sequence` und `new_value` umsetzen und die Regeln `login-after-failures`,
+      `new-login-origin` (Lernphase 14 Tage ab Aktivierung) und optional `new-country` aktivieren
+- [ ] todo: `seclog.js` einbauen ([07](07-anleitung-apps-anbinden.md) §3), `trust proxy` prüfen,
+      Login/Rate-Limit/Admin-Events, Volume nur `/var/log/seclog/apps/todo`
+- [ ] todo: Login-Pfad im fail2ban-Filter `nginx-sec-auth` prüfen bzw. ergänzen
+- [ ] Dashboard-Backend: `auth.failed` (Basic-Auth), `auth.2fa_failed`, `admin.change` (CRUD, Aktionen,
+      Import), Volume nur `/var/log/seclog/apps/dashboard`
+- [ ] todo: Node-Prozess nur an `127.0.0.1` bzw. das Docker-Netz binden (Rest-Empfehlung zu F-08)
+- [ ] Regel `source-silent` für todo und dashboard ergänzen, falls sinnvoll
+- [ ] Test-Prozedur aus [07](07-anleitung-apps-anbinden.md) §9 für beide Apps durchspielen
+
+**Akzeptanz**
+- Proxy-Event und App-Event desselben Requests lassen sich über `request_id` verknüpfen
+  (Ansicht „Event-Details“)
+- Sequenz „5× falsch, dann richtig“ von einer WAN-IP ergibt einen `critical`-Alert mit Sofort-Mail
+- Ein Event mit `"app":"dashboard"` in der todo-Datei wird als `app=todo` gespeichert
+- In keiner Datei unter `/var/log/seclog` steht ein Passwort oder Token
+  (`grep -Ei 'pass|token' /var/log/seclog/apps/*/*.jsonl` findet nur Feldnamen wie `msg`, keine Werte)
+
+## P5 – Log-Integrität und Strato-Härtung
+
+**Aufgaben**
+- [ ] Zweitablage: täglicher Export der SQLite-Datei und der Rohlogs (`rsync` auf NAS oder extern), mit
+      Schreibrechten nur für den Export-User (append-only bzw. Snapshots)
+- [ ] Strato (manuell, **ohne** Anbindung an `seclog`): 2FA erzwingen, `admin_audit` und `suspicious_login`
+      aktivieren, `status.php` sperren (F-12, per `.htaccess`)
+- [ ] FRITZ!Box: Push-Service und Auto-Update aktivieren (manuell)
+- [ ] Optional: GeoIP-Datenbank für `new-country`
+
+**Akzeptanz**
+- Die Zweitablage enthält die Daten von gestern. Ein Löschen auf .41 betrifft sie nicht
+- Auf `ckloth.de/next` ist 2FA für alle Konten erzwungen, `status.php` liefert von außen 403/404
+
+**Derzeit nicht umgesetzt:** Log-Pull der Strato-Nextcloud (SFTP, `logreader` oder Access-Logs). Begründung
+und mögliche spätere Wege in [03](03-quellen-proxy-host.md) §6.2.
+
+## Laufender Betrieb
+
+| Intervall | Tätigkeit |
+|-----------|-----------|
+| täglich | Digest lesen, offene Alerts im Dashboard prüfen und quittieren |
+| monatlich | Regeln mit vielen False Positives nachjustieren, GeoIP-DB aktualisieren, `fail2ban-client status` auf eigene IPs prüfen |
+| quartalsweise | Externer Portscan (nur 80/443/8089 erwartet), Test-Prozedur stichprobenhaft, Restore der Zweitablage testen, Strato-Nextcloud manuell prüfen (Admin-Übersicht, Logs) |
+| bei neuer App | [07](07-anleitung-apps-anbinden.md) durchgehen, Checkliste abhaken |
+
+## Risiken und offene Punkte
+
+| Punkt | Umgang |
+|-------|--------|
+| Dashboard sieht Proxy-IP statt Client-IP, 2FA-Ausnahme könnte für das Internet greifen | P0, vor allem anderen |
+| fail2ban sperrt eigene Nutzer (Polling-403, DAV-401) | `nginx-sec-auth` nur auf Login-Pfade, erste Woche nur protokollieren |
+| fail2ban sperrt den eigenen Haushalt (Hairpin über WAN-IP) | `ignorecommand` mit DynDNS-Auflösung, `ignoreip` mit LAN |
+| fail2ban sperrt nie (Zeitzone) | `%%z` im `datepattern`, Akzeptanztest mit `fail2ban-regex` |
+| Kompromittierte App fälscht Events oder kürzt das Host-Journal | Ein Verzeichnis pro App, `app` aus dem Pfad, Host-Journal in eigenem Verzeichnis |
+| Collector liest Dashboard-Secrets | Eigene Verzeichnisse `seclog-secrets`/`seclog-state` |
+| Geheimnisse oder Dateinamen in Pfaden und sudo-Kommandos | Schwärzen im Normalizer, Akzeptanztests in P2 |
+| Details in Mails beim Provider | Mails nur mit Zusammenfassung und Link |
+| Proxy-Upstream der Heim-Nextcloud zeigt auf `.54` | In P1 prüfen und korrigieren |
+| Host-OS (Debian vs. NixOS) | Snippets sind für beide angegeben. Unter NixOS deklarativ in `configuration.nix` umsetzen |
+| Angreifer mit Root auf .41 löscht Logs | Mail-Alerts (bereits verschickt) und Zweitablage. Vollständig verhindern lässt sich das nicht |
+| Strato-Nextcloud ohne zentrale Erkennung | Bewusst in Kauf genommen. Nextcloud-eigene Drossel und `suspicious_login`, quartalsweise manuelle Prüfung |
+| Zu viele Mails | Mit Profil „Ruhig“ starten. `new_value` erst ab P4 mit 14 Tagen Lernphase |
