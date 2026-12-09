@@ -108,6 +108,44 @@ describe('SecurityView', () => {
     expect(await screen.findByText('Alert #999 not found.')).toBeInTheDocument()
   })
 
+  it('colours ips by scope: external blue, router dark green, internal grey', async () => {
+    window.history.replaceState(null, '', '/#security/events')
+    const ev = (id, src_ip, ip_scope) => ({ ...event, id, src_ip, ip_scope })
+    mockFetch({ '/events': { available: true, next_cursor: null, events: [
+      ev(1, '203.0.113.7', 'wan'), ev(2, '192.168.178.1', 'router'), ev(3, '172.18.0.5', 'lan'), ev(4, '127.0.0.1', 'loopback'),
+    ] } })
+    render(<SecurityView token="t" onClose={() => {}} />)
+    const cls = async ip => (await screen.findByRole('button', { name: ip })).className
+    expect(await cls('203.0.113.7')).toMatch(/text-blue-600/)
+    expect(await cls('192.168.178.1')).toMatch(/text-green-800/)
+    expect(await cls('172.18.0.5')).toMatch(/text-gray-400/)
+    expect(await cls('127.0.0.1')).toMatch(/text-gray-400/)
+  })
+
+  it('ip filter: keywords are suggested, Tab completes, the keyword filters by ip_scope', async () => {
+    window.history.replaceState(null, '', '/#security/events')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    const ip = await screen.findByRole('textbox', { name: 'IP' })
+    await userEvent.type(ip, 'e')
+    expect(screen.getByTestId('ip-suggestion')).toHaveTextContent('extern')
+    await userEvent.tab()
+    expect(ip).toHaveValue('extern')
+    expect(ip).toHaveFocus()
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('/events?') && u.includes('ip_scope=wan') && !u.includes('src_ip'))).toBe(true))
+    await userEvent.clear(ip)
+    await userEvent.type(ip, 'i')
+    await userEvent.tab()
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes(`ip_scope=${encodeURIComponent('lan,loopback')}`))).toBe(true))
+    await userEvent.clear(ip)
+    await userEvent.type(ip, 'ROUTER')
+    expect(screen.queryByTestId('ip-suggestion')).toBeNull()
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('ip_scope=router'))).toBe(true))
+    await userEvent.clear(ip)
+    await userEvent.type(ip, '203.0.113.7')
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => u.includes('src_ip=203.0.113.7'))).toBe(true))
+  })
+
   it('events tab passes the filters to the api', async () => {
     window.history.replaceState(null, '', '/#security/events')
     mockFetch()

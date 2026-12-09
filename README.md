@@ -151,7 +151,8 @@ put the proxy's address into `INTRANET_CIDR`, or 2FA is skipped for everyone com
 The `seclog` container collects security-relevant logs, stores them as events in its own SQLite database
 and raises alerts by rules (concept and roadmap: `concepts/security-logging/`). Menu **Security**:
 overview (KPIs, timeline, open alerts, top IPs), alerts (detail report, acknowledge/resolve), events
-(filters, paging), sources (inputs, rules, fail2ban jails), settings (mail alerting). A badge in the header
+(filters incl. `intern` / `extern` / `router` in the ip field, paging; ips coloured: external blue,
+router dark green, internal grey), sources (inputs, rules, fail2ban jails), settings (mail alerting). A badge in the header
 shows open alerts and "Mail failing" when alert mails cannot be sent.
 Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/events`, `#security/ip/<ip>`,
 `#security/settings`.
@@ -177,6 +178,7 @@ the program name.
 | `SECLOG_NEXTCLOUD_LOGS` | Home Nextcloud log directory (optional)                                 |
 | `SECLOG_WAN_HOST`       | DynDNS name of the own connection: requests from that ip count as LAN (hairpin) |
 | `SECLOG_GID`            | Group that may read the log directories (default 1500 = `seclog`)       |
+| `SECLOG_ROUTER_IPS`     | Router LAN address(es), shown dark green like the own WAN ip (default `192.168.178.1`) |
 
 **Mail alerting** uses the same SMTP account as the 2FA mails. A mail is only a pointer: severity, rule,
 summary, count, period and a link to the alert – never ips, user names or paths (those are only in the

@@ -73,6 +73,7 @@ services:
       - SECLOG_HOST_NAME=${SECLOG_HOST_NAME:-srv41}
       - SECLOG_WAN_HOST=${SECLOG_WAN_HOST:-}
       - SECLOG_LAN_CIDRS=${SECLOG_LAN_CIDRS:-}
+      - SECLOG_ROUTER_IPS=${SECLOG_ROUTER_IPS-192.168.178.1}
       # mail alerting (P3): same SMTP account as the 2FA mails, recipient only via .env
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}

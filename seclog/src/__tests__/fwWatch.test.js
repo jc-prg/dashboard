@@ -32,6 +32,30 @@ describe('FW-WATCH false alarms', () => {
     expect(ipScope(ip, { lanCidrs: PRIVATE, wanIp: null })).toBe('lan')
   })
 
+  it('docker networks are lan even with custom SECLOG_LAN_CIDRS; router ips and the own WAN ip are router', () => {
+    const e = Enricher.fromEnv({ SECLOG_LAN_CIDRS: '192.168.178.0/24', SECLOG_ROUTER_IPS: '192.168.178.1, 10.0.0.1' })
+    e.wanIp = '198.51.100.200'
+    const scope = ip => e.enrich({ src_ip: ip }).ip_scope
+    expect(scope('172.18.0.5')).toBe('lan')
+    expect(scope('192.168.178.1')).toBe('router')
+    expect(scope('10.0.0.1')).toBe('router')
+    expect(scope('198.51.100.200')).toBe('router')
+    expect(scope('192.168.178.20')).toBe('lan')
+    expect(scope('203.0.113.5')).toBe('wan')
+    expect(Enricher.fromEnv({}).routerIps).toEqual(['192.168.178.1'])
+    expect(Enricher.fromEnv({ SECLOG_ROUTER_IPS: '' }).routerIps).toEqual([])
+    expect(() => Enricher.fromEnv({ SECLOG_ROUTER_IPS: 'fritz.box' })).toThrow(/SECLOG_ROUTER_IPS/)
+  })
+
+  it('rescope fixes stored events, keeps old hairpin lan entries', () => {
+    const { openDb, insertEvent } = require('../db')
+    const db = openDb(':memory:')
+    const add = (src_ip, ip_scope) => insertEvent(db, { ts: 'x', received_at: 'x', event: 'e', severity: 'info', src_ip, ip_scope })
+    add('0.0.0.0', 'wan'); add('172.18.0.5', 'wan'); add('192.168.178.1', 'lan'); add('198.51.100.200', 'lan'); add('203.0.113.5', 'wan')
+    expect(Enricher.fromEnv({ SECLOG_LAN_CIDRS: '192.168.178.0/24' }).rescope(db)).toBe(3)
+    expect(db.prepare('SELECT src_ip, ip_scope FROM events ORDER BY id').all().map(r => r.ip_scope)).toEqual(['lan', 'lan', 'router', 'lan', 'wan'])
+  })
+
   it('a public address is still wan', () => {
     expect(ipScope('203.0.113.5', { lanCidrs: PRIVATE, wanIp: null })).toBe('wan')
   })

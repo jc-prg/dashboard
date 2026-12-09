@@ -41,6 +41,17 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
 describe('seclog API', () => {
+  it('filters events by ip_scope (comma list, unknown values ignored)', async () => {
+    const { insertEvent } = require('../db')
+    insertEvent(db, { ts: new Date(NOW).toISOString(), received_at: 'x', event: 'x.lan', severity: 'info', src_ip: '172.18.0.5', ip_scope: 'lan' })
+    insertEvent(db, { ts: new Date(NOW).toISOString(), received_at: 'x', event: 'x.router', severity: 'info', src_ip: '192.168.178.1', ip_scope: 'router' })
+    const events = async q => (await request(app).get(`/events?${q}`).set(auth).expect(200)).body.events.map(e => e.ip_scope)
+    expect(new Set(await events('ip_scope=lan,loopback'))).toEqual(new Set(['lan']))
+    expect(await events('ip_scope=router')).toEqual(['router'])
+    expect(new Set(await events('ip_scope=wan'))).toEqual(new Set(['wan']))
+    expect((await events('ip_scope=bogus')).length).toBe(5)
+  })
+
   it('requires the token except for /health', async () => {
     await request(app).get('/health').expect(200)
     for (const p of ['/stats', '/events', '/alerts', '/alerts/1', '/ip/1.2.3.4', '/sources', '/f2b', '/timeline']) {

@@ -10,6 +10,7 @@ const { sourceStates: sourceStatesOf, isProblem } = require('./sources')
 
 const RANGES = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 }
 const IP_RE = /^[0-9a-fA-F:.]{2,45}$/
+const IP_SCOPES = ['wan', 'router', 'lan', 'loopback']
 
 function tokenMatches(header, token) {
   const m = /^Bearer (.+)$/.exec(header || '')
@@ -114,6 +115,10 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
     }
     if (req.query.min_severity && req.query.min_severity in SEV_RANK) add(`${sevOrder} >= ?`, SEV_RANK[req.query.min_severity])
     for (const f of ['app', 'event', 'src_ip', 'request_id', 'source']) if (req.query[f]) add(`${f} = ?`, String(req.query[f]))
+    if (req.query.ip_scope) {
+      const list = String(req.query.ip_scope).split(',').filter(x => IP_SCOPES.includes(x))
+      if (list.length) add(`ip_scope IN (${list.map(() => '?').join(',')})`, ...list)
+    }
     if (req.query.q) {
       const q = `%${String(req.query.q).slice(0, 100).replace(/[%_\\]/g, m => '\\' + m)}%`
       add(`(path LIKE ? ESCAPE '\\' OR msg LIKE ? ESCAPE '\\' OR user LIKE ? ESCAPE '\\' OR vhost LIKE ? ESCAPE '\\' OR ua LIKE ? ESCAPE '\\' OR src_ip LIKE ? ESCAPE '\\')`, q, q, q, q, q, q)

@@ -55,7 +55,7 @@ export default function Overview({ token, range, onAlert, onIp, onTab }) {
           <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Top IPs</h3>
           {s.top_ips.length ? s.top_ips.map(r => (
             <div key={r.ip} className="flex items-center gap-2 text-xs py-0.5">
-              <IpLink ip={r.ip} onIp={onIp} />
+              <IpLink ip={r.ip} scope={r.ip_scope} onIp={onIp} />
               <span className="text-gray-400">{r.ip_scope}</span>
               {r.banned.length > 0 && <span className="text-red-600 dark:text-red-400" title={r.banned.map(b => b.jail).join(', ')}>⛔ {r.banned[0].log_only ? 'would ban' : 'banned'}</span>}
               <span className="ml-auto tabular-nums text-gray-600 dark:text-gray-400">{r.n}</span>

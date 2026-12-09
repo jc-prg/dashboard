@@ -36,6 +36,8 @@ try {
   process.exit(1)
 }
 const enricher = Enricher.fromEnv(env)
+const rescoped = enricher.rescope(db)
+if (rescoped) console.log(`[seclog] ip_scope of ${rescoped} stored events updated (router / docker / local-only addresses)`)
 let collector
 const rulesStore = new RulesStore(path.join(CONFIG_DIR, 'security-rules.yml'), {
   onLoad: () => {

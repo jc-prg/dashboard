@@ -79,7 +79,7 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
           <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">IP addresses</h4>
           {ips.map(ip => (
             <div key={ip.ip} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs py-1">
-              <IpLink ip={ip.ip} onIp={onIp} />
+              <IpLink ip={ip.ip} scope={ip.ip_scope} onIp={onIp} />
               <span className="text-gray-500">{ip.ip_scope} · {ip.n} in this alert · first seen {formatTime(ip.first_seen, { seconds: false })}</span>
               <span className={ip.banned.length ? 'text-red-600 dark:text-red-400' : 'text-gray-500'}>
                 fail2ban: {ip.banned.length ? ip.banned.map(b => `${b.jail}${b.log_only ? ' (would ban, log only)' : ''}`).join(', ') : 'not banned'}

@@ -44,11 +44,21 @@ export function ago(iso, now = Date.now()) {
   return `${Math.round(s / 86400)} d ago`
 }
 
-export function IpLink({ ip, onIp }) {
+// ip colour by ip_scope: real external addresses blue, the router (own WAN ip, router LAN address)
+// dark green, internal ones (LAN, docker, loopback) grey. Unknown scope counts as external.
+const IP_TONE = {
+  router: 'text-green-800 dark:text-green-500',
+  lan: 'text-gray-400 dark:text-gray-500',
+  loopback: 'text-gray-400 dark:text-gray-500',
+}
+const IP_TITLE = { router: 'router / own WAN ip', lan: 'internal (LAN / docker)', loopback: 'internal (loopback)', wan: 'external' }
+
+export function IpLink({ ip, scope, onIp }) {
   if (!ip) return <span className="text-gray-400">–</span>
   return (
-    <button type="button" onClick={e => { e.stopPropagation(); onIp?.(ip) }}
-      className="font-mono text-blue-600 dark:text-blue-400 hover:underline">
+    <button type="button" onClick={e => { e.stopPropagation(); onIp?.(ip) }} title={IP_TITLE[scope] || undefined}
+      data-scope={scope || 'unknown'}
+      className={`font-mono hover:underline ${IP_TONE[scope] || 'text-blue-600 dark:text-blue-400'}`}>
       {ip}
     </button>
   )

@@ -2,9 +2,35 @@ import { useEffect, useState } from 'react'
 import { securityGet } from '../../hooks/useSecurity'
 import { SEVERITIES, SeverityBadge, IpLink, formatTime, Empty } from './format'
 
+// The ip filter also takes keywords (German and English): intern/internal, extern/external, router
+export const IP_KEYWORDS = { intern: 'lan,loopback', extern: 'wan', router: 'router' }
+const IP_ALIASES = { internal: 'intern', external: 'extern' }
+
+export function ipKeyword(value) {
+  const v = String(value || '').trim().toLowerCase()
+  return IP_KEYWORDS[v] ? v : IP_ALIASES[v] || null
+}
+
+// "e" -> "xtern": the rest of the first keyword the input is a prefix of (case-insensitive)
+export function ipSuggestion(value) {
+  const v = String(value || '').toLowerCase()
+  if (!v || !/^[a-z]+$/.test(v)) return ''
+  const hit = Object.keys(IP_KEYWORDS).find(k => k.startsWith(v) && k !== v)
+  return hit ? hit.slice(v.length) : ''
+}
+
 function query(filters, cursor) {
   const p = new URLSearchParams()
-  for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v)
+  for (const [k, v] of Object.entries(filters)) {
+    if (!v) continue
+    if (k === 'src_ip') {
+      const kw = ipKeyword(v)
+      if (kw) p.set('ip_scope', IP_KEYWORDS[kw])
+      else if (!ipSuggestion(v)) p.set('src_ip', v)     // a keyword being typed filters nothing yet
+      continue
+    }
+    p.set(k, v)
+  }
   p.set('limit', '100')
   if (cursor) p.set('cursor', cursor)
   return `/events?${p}`
@@ -19,7 +45,7 @@ function EventRow({ e, onIp }) {
         <SeverityBadge severity={e.severity} className="w-16 text-center shrink-0" />
         <span className="w-36 shrink-0 font-mono text-gray-800 dark:text-gray-200 truncate">{e.event}</span>
         <span className="w-24 shrink-0 text-gray-500 truncate">{e.app}</span>
-        <span className="w-32 shrink-0 truncate"><IpLink ip={e.src_ip} onIp={onIp} /></span>
+        <span className="w-32 shrink-0 truncate"><IpLink ip={e.src_ip} scope={e.ip_scope} onIp={onIp} /></span>
         <span className="flex-1 min-w-0 truncate font-mono text-gray-600 dark:text-gray-400">
           {e.user && <span className="text-gray-800 dark:text-gray-200">{e.user} </span>}
           {e.vhost && <span className="text-gray-400">{e.vhost}</span>}{e.path || (e.msg && ` ${e.msg}`)}
@@ -36,6 +62,27 @@ function EventRow({ e, onIp }) {
 }
 
 const input = 'text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white'
+
+// ip input with inline completion of the keywords: the rest is shown in grey, <Tab> accepts it
+function IpFilter({ value, onChange }) {
+  const rest = ipSuggestion(value)
+  const kw = ipKeyword(value)
+  return (
+    <span className="relative inline-block w-44">
+      <input aria-label="IP" placeholder="ip, intern, extern, router" value={value}
+        title="IP address, or intern / extern / router (Tab completes)"
+        onChange={e => onChange(e.target.value.trim())}
+        onKeyDown={e => { if (e.key === 'Tab' && !e.shiftKey && rest) { e.preventDefault(); onChange(value + rest) } }}
+        className={`${input} w-full ${kw ? 'font-semibold' : ''}`} />
+      {rest && (
+        <span aria-hidden="true" data-testid="ip-suggestion"
+          className="pointer-events-none absolute inset-0 px-2 py-1 text-xs border border-transparent whitespace-pre overflow-hidden">
+          <span className="invisible">{value}</span><span className="text-gray-400">{rest}</span>
+        </span>
+      )}
+    </span>
+  )
+}
 
 // Filterable event list with cursor paging ("load more"). Refreshes the first page every 15 s.
 export default function EventTable({ token, initial = {}, onIp }) {
@@ -79,7 +126,7 @@ export default function EventTable({ token, initial = {}, onIp }) {
         </select>
         <input aria-label="App" placeholder="app" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
         <input aria-label="Event" placeholder="event (e.g. http.scan)" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
-        <input aria-label="IP" placeholder="ip" value={filters.src_ip} onChange={e => set('src_ip', e.target.value.trim())} className={`${input} w-32`} />
+        <IpFilter value={filters.src_ip} onChange={v => set('src_ip', v)} />
         <input aria-label="Search" placeholder="search path, user, message…" value={filters.q} onChange={e => set('q', e.target.value)} className={`${input} flex-1 min-w-[10rem]`} />
       </div>
       {pages.error && <p className="px-4 py-2 text-xs text-red-600">{pages.error}</p>}
