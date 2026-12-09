@@ -36,3 +36,41 @@ html.dark body {
     padding-bottom: calc(env(safe-area-inset-bottom) + 1.5rem) !important;
   }
 }
+
+/* Thin scrollbars that match the theme: thumb at 30% opacity, 80% on hover.
+   Thumb color: gray-500 in light mode, gray-400 in dark mode. */
+:root {
+  --scrollbar-thumb: 107 114 128;
+}
+html.dark {
+  --scrollbar-thumb: 156 163 175;
+}
+
+/* Chromium / Safari. Chrome 121+ ignores these pseudo-elements once
+   scrollbar-color is set, so that property is only used where they are unsupported. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--scrollbar-thumb) / 0.3);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: rgb(var(--scrollbar-thumb) / 0.8);
+}
+
+/* Firefox: no per-thumb hover styling available, so the thumb stays at 30% */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--scrollbar-thumb) / 0.3) transparent;
+  }
+}

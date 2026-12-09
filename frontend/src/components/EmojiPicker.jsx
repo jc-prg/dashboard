@@ -1,7 +1,78 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
+
+const MENU_WIDTH = 320
+const MENU_MARGIN = 8
+
+// Floating, context-menu-like emoji picker anchored to anchorRef. Rendered into a portal
+// with fixed positioning so the scrolling dialog body does not clip it. Opens below the
+// anchor, or above it when there is not enough room below. Closes on outside click or Escape.
+export function EmojiMenu({ anchorRef, value, onChange, onClose }) {
+  const menuRef = useRef(null)
+  const [pos, setPos] = useState(null)
+
+  useLayoutEffect(() => {
+    function place() {
+      const anchor = anchorRef.current
+      const menu = menuRef.current
+      if (!anchor || !menu) return
+      const a = anchor.getBoundingClientRect()
+      const h = menu.offsetHeight
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const width = Math.min(MENU_WIDTH, vw - 2 * MENU_MARGIN)
+      const left = Math.max(MENU_MARGIN, Math.min(a.left, vw - width - MENU_MARGIN))
+      const fitsBelow = a.bottom + 4 + h <= vh - MENU_MARGIN
+      const top = fitsBelow || a.top - 4 - h < MENU_MARGIN
+        ? Math.min(a.bottom + 4, Math.max(MENU_MARGIN, vh - h - MENU_MARGIN))
+        : a.top - 4 - h
+      setPos({ top, left, width })
+    }
+    place()
+    // Menu height changes once the emoji data has loaded
+    const ro = new ResizeObserver(place)
+    if (menuRef.current) ro.observe(menuRef.current)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [anchorRef])
+
+  useEffect(() => {
+    function handleMouseDown(e) {
+      if (menuRef.current?.contains(e.target) || anchorRef.current?.contains(e.target)) return
+      onClose()
+    }
+    function handleKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); onClose() }
+    }
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('keydown', handleKey, true)
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('keydown', handleKey, true)
+    }
+  }, [anchorRef, onClose])
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      className="fixed z-[60] bg-white dark:bg-gray-800 rounded-lg shadow-xl"
+      style={pos ? { top: pos.top, left: pos.left, width: pos.width } : { top: 0, left: 0, width: MENU_WIDTH, visibility: 'hidden' }}
+    >
+      <EmojiPicker value={value} onChange={onChange} autoFocus />
+    </div>,
+    document.body,
+  )
+}
+
 
 // Emoji grid with search and group tabs. Data is loaded lazily to keep the main bundle small.
-export default function EmojiPicker({ value, onChange }) {
+export default function EmojiPicker({ value, onChange, autoFocus = false }) {
   const [groups, setGroups] = useState(null)
   const [query, setQuery] = useState('')
   const [activeGroup, setActiveGroup] = useState(0)
@@ -30,6 +101,7 @@ export default function EmojiPicker({ value, onChange }) {
           className="w-full border border-gray-300 dark:border-gray-600 rounded px-2.5 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           value={query}
           onChange={e => setQuery(e.target.value)}
+          autoFocus={autoFocus}
           placeholder="Search emojis (English), e.g. rocket"
         />
         {!query.trim() && (
@@ -50,7 +122,7 @@ export default function EmojiPicker({ value, onChange }) {
           </div>
         )}
       </div>
-      <div className="h-48 overflow-y-auto p-2 grid grid-cols-8 sm:grid-cols-10 gap-0.5 content-start">
+      <div className="h-48 overflow-y-auto p-2 grid grid-cols-8 gap-0.5 content-start">
         {visible.map(([emoji, name]) => (
           <button
             key={emoji}

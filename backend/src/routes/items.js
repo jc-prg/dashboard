@@ -6,7 +6,7 @@ const { getStatus, checkAndCacheItem } = require('../healthcheck')
 const { addItem, updateItem, deleteItem, readItems, importConfig } = require('../configWriter')
 const { append } = require('../auditLog')
 const { fetchServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, refreshDetails, DEFAULT_CHECK_INTERVAL_S } = require('../serverDetails')
-const { getIcon, pruneIcons } = require('../icons')
+const { getIcon, reloadIcon, previewIcon, pruneIcons } = require('../icons')
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -136,6 +136,28 @@ router.get('/icons', async (req, res) => {
     // Always revalidate (cheap via ETag/304) so newly found icons show up immediately
     res.set('Cache-Control', 'private, no-cache')
     res.json(result)
+  } catch (err) {
+    res.status(500).json({ error: `Config error: ${err.message}` })
+  }
+})
+
+// Icon for unsaved form values { url, health_check } → { icon: dataUri | null }
+router.post('/icon/preview', async (req, res) => {
+  try {
+    const timeoutMs = parseInt(process.env.REQUEST_TIMEOUT_MS || '5000', 10)
+    res.json({ icon: await previewIcon(req.body || {}, timeoutMs) })
+  } catch (err) {
+    res.status(500).json({ error: err.message })
+  }
+})
+
+// Reload one item's app icon / favicon right away → { icon: dataUri | null, found }
+router.post('/:id/icon/reload', async (req, res) => {
+  try {
+    const item = loadConfig().find(i => i.id === req.params.id)
+    if (!item) return res.status(404).json({ error: 'Item not found' })
+    const timeoutMs = parseInt(process.env.REQUEST_TIMEOUT_MS || '5000', 10)
+    res.json(await reloadIcon(item, timeoutMs))
   } catch (err) {
     res.status(500).json({ error: `Config error: ${err.message}` })
   }

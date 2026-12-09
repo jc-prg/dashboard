@@ -195,6 +195,63 @@ describe('persistent icon cache', () => {
   })
 })
 
+describe('reloadIcon', () => {
+  const fs = require('fs')
+  const os = require('os')
+  const path = require('path')
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  let dir, realFetch
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'icons-'))
+    process.env.ICON_CACHE_FILE = path.join(dir, 'icon-cache.json')
+    realFetch = global.fetch
+  })
+  afterEach(() => {
+    global.fetch = realFetch
+    delete process.env.ICON_CACHE_FILE
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  function load() { let m; jest.isolateModules(() => { m = require('../icons') }); return m }
+
+  it('loads the icon again even when it is cached', async () => {
+    global.fetch = jest.fn(async (url) => new Response(url.endsWith('/favicon.ico') ? PNG : '<html></html>', {
+      headers: { 'content-type': url.endsWith('/favicon.ico') ? 'image/png' : 'text/html' },
+    }))
+    const icons = load()
+    const item = { id: 'app', url: 'http://app.local/' }
+    await icons.getIcon(item, 1000)
+    const calls = global.fetch.mock.calls.length
+    const result = await icons.reloadIcon(item, 1000)
+    expect(result).toEqual({ icon: `data:image/png;base64,${PNG.toString('base64')}`, found: true })
+    expect(global.fetch.mock.calls.length).toBeGreaterThan(calls)
+  })
+
+  it('keeps the stored icon when the app is unreachable', async () => {
+    fs.writeFileSync(process.env.ICON_CACHE_FILE, JSON.stringify({ app: { url: 'http://app.local/', dataUri: 'data:image/png;base64,AA' } }))
+    global.fetch = jest.fn(async () => { throw new Error('offline') })
+    expect(await load().reloadIcon({ id: 'app', url: 'http://app.local/' }, 1000))
+      .toEqual({ icon: 'data:image/png;base64,AA', found: false })
+  })
+
+  it('previewIcon loads the icon for unsaved values without storing it', async () => {
+    global.fetch = jest.fn(async (url) => new Response(url.endsWith('/favicon.ico') ? PNG : '<html></html>', {
+      headers: { 'content-type': url.endsWith('/favicon.ico') ? 'image/png' : 'text/html' },
+    }))
+    const icons = load()
+    expect(await icons.previewIcon({ url: 'http://new.local/' }, 1000)).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    expect(fs.existsSync(process.env.ICON_CACHE_FILE)).toBe(false)
+    expect(await icons.previewIcon({ url: 'http://127.0.0.1/' }, 1000)).toBeNull()
+    expect(await icons.previewIcon({}, 1000)).toBeNull()
+  })
+
+  it('does nothing for emoji items', async () => {
+    expect(await load().reloadIcon({ id: 'e', url: 'http://app.local/', icon_emoji: '🚀' }, 1000))
+      .toEqual({ icon: null, found: false })
+  })
+})
+
 describe('health_check fallback', () => {
   let realFetch
   beforeEach(() => { realFetch = global.fetch })

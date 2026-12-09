@@ -188,6 +188,22 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
     return item
   }
 
+  // Reload one item's app icon / favicon now, bypassing the backend cache → { icon, found }
+  async function reloadIcon(id) {
+    const res = await fetch(`api/items/${id}/icon/reload`, { method: 'POST', headers: authHeader })
+    if (res.status === 401) { onUnauthorized?.(); throw new Error('Unauthorized') }
+    if (res.status === 403) { onTwoFactorRequired?.(); throw new Error('Two-factor authentication required') }
+    if (!res.ok) throw new Error(`Server error ${res.status}`)
+    const result = await res.json()
+    setIcons(prev => {
+      const next = { ...prev }
+      if (result.icon) next[id] = result.icon
+      else delete next[id]
+      return next
+    })
+    return result
+  }
+
   async function deleteItem(id) {
     await apiWrite(`api/items/${id}`, 'DELETE')
     await fetchItems()
@@ -227,5 +243,5 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
     await fetchItems()
   }
 
-  return { items, icons, loading, error, refresh, triggerAction, createItem, updateItem, deleteItem, exportConfig, importConfig }
+  return { items, icons, loading, error, refresh, triggerAction, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig }
 }

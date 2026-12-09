@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import EmojiPicker from './EmojiPicker'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import { EmojiMenu } from './EmojiPicker'
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -128,6 +128,19 @@ function validateStorageWarnings(form) {
     if (!Number.isInteger(pct) || pct < 1 || pct > 100) return `Percentage for ${mount} must be 1–100`
   }
   return null
+}
+
+const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.']]
+
+function isMgmtErrorKey(key) {
+  return key.startsWith('mgmt') || key.startsWith('management')
+}
+
+// The tab whose fields contain the given errors; the Main tab wins if both have some
+function tabForErrors(errs) {
+  const keys = Object.keys(errs).filter(k => errs[k] && k !== '_general')
+  if (keys.length === 0) return null
+  return keys.some(k => !isMgmtErrorKey(k)) ? 'main' : 'mgmt'
 }
 
 function validateForm(form) {
@@ -297,7 +310,7 @@ function StorageWarningsEditor({ rows, onChange, knownMounts, error }) {
   )
 }
 
-export default function ItemFormModal({ item, token, servers = [], onSave, onSaveCopy, onClose }) {
+export default function ItemFormModal({ item, token, icon, onReloadIcon, servers = [], onSave, onSaveCopy, onClose }) {
   const isEdit = !!item
   const [form, setForm] = useState(isEdit ? itemToForm(item) : emptyForm())
   const [idTouched, setIdTouched] = useState(isEdit)
@@ -305,7 +318,18 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
   const [serverErrors, setServerErrors] = useState({})
   const [loading, setLoading] = useState(false)
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false)
+  const emojiButtonRef = useRef(null)
+  const [iconReload, setIconReload] = useState({ loading: false, message: null })
   const [knownMounts, setKnownMounts] = useState([])
+  const [tab, setTab] = useState('main')
+
+  // Remember the dialog height while the Main sheet is shown, so the other sheet keeps
+  // that height instead of making the dialog jump (it scrolls if it needs more room).
+  const dialogRef = useRef(null)
+  const mainHeight = useRef(null)
+  useLayoutEffect(() => {
+    if (tab === 'main' && dialogRef.current) mainHeight.current = dialogRef.current.offsetHeight
+  })
 
   // For existing SSH servers, look up the mount points the server reports (cached by the backend)
   const isSshServerItem = isEdit && item.managementInfo?.type === 'ssh-server'
@@ -332,10 +356,77 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
     setServerErrors(e => ({ ...e, [key]: undefined }))
   }
 
+  // Saved favicon settings → show (and reload) the item's cached icon. Otherwise (new item,
+  // switched from emoji, changed URL) load a preview for the current form values.
+  const iconMatchesSaved = isEdit && !item.iconEmoji
+    && form.url.trim() === (item.url || '') && form.healthCheck.trim() === (item.healthCheck || '')
+  const previewKey = form.iconType === 'favicon' && !iconMatchesSaved && form.url.trim()
+    ? JSON.stringify([form.url.trim(), form.healthCheck.trim()])
+    : null
+  const [preview, setPreview] = useState({ key: null, icon: null, loading: false })
+  const [previewNonce, setPreviewNonce] = useState(0)
+  const prevPreviewRef = useRef({ key: null, nonce: 0 })
+
+  useEffect(() => {
+    if (!previewKey || !token) return
+    // Load right away when switching to favicon or reloading; debounce while the URL is typed
+    const prev = prevPreviewRef.current
+    const immediate = prev.key === null || prev.nonce !== previewNonce
+    prevPreviewRef.current = { key: previewKey, nonce: previewNonce }
+    const [url, healthCheck] = JSON.parse(previewKey)
+    let cancelled = false
+    setPreview(p => ({ ...p, loading: true }))
+    const timer = setTimeout(() => {
+      fetch('api/items/icon/preview', {
+        method: 'POST',
+        headers: { Authorization: `Basic ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, health_check: healthCheck || undefined }),
+      })
+        .then(res => (res.ok ? res.json() : { icon: null }))
+        .catch(() => ({ icon: null }))
+        .then(({ icon: found }) => {
+          if (!cancelled) setPreview({ key: previewKey, icon: found || null, loading: false })
+        })
+    }, immediate ? 0 : 600)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [previewKey, previewNonce, token])
+
+  useEffect(() => {
+    if (!previewKey) prevPreviewRef.current = { key: null, nonce: previewNonce }
+  }, [previewKey, previewNonce])
+
+  const shownIcon = iconMatchesSaved ? icon : preview.key === previewKey ? preview.icon : null
+  const iconLoading = iconMatchesSaved ? iconReload.loading : preview.loading
+  const iconMessage = iconMatchesSaved
+    ? iconReload.message
+    : previewKey && !preview.loading && preview.key === previewKey && !preview.icon
+      ? 'No icon found for this URL — the app may be unreachable.'
+      : null
+
+  async function handleReloadIcon() {
+    if (!iconMatchesSaved) { setPreviewNonce(n => n + 1); return }
+    setIconReload({ loading: true, message: null })
+    try {
+      const { found } = await onReloadIcon(item.id)
+      setIconReload({ loading: false, message: found ? null : 'No icon found — the app may be unreachable.' })
+    } catch (e) {
+      setIconReload({ loading: false, message: `Reload failed: ${e.message}` })
+    }
+  }
+
+  const closeEmojiPicker = useCallback(() => setEmojiPickerOpen(false), [])
+
+  // Set errors and switch to the tab that shows them, so they are not hidden
+  function showErrors(errs, setter) {
+    setter(errs)
+    const errTab = tabForErrors(errs)
+    if (errTab) setTab(errTab)
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     const clientErrors = validateForm(form)
-    if (clientErrors) { setErrors(clientErrors); return }
+    if (clientErrors) { showErrors(clientErrors, setErrors); return }
 
     setLoading(true)
     setServerErrors({})
@@ -344,7 +435,7 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
       onClose()
     } catch (err) {
       if (err.fields) {
-        setServerErrors(err.fields)
+        showErrors(err.fields, setServerErrors)
       } else {
         setServerErrors({ _general: err.message })
       }
@@ -355,7 +446,7 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
 
   async function handleSaveAsCopy() {
     const clientErrors = validateForm(form)
-    if (clientErrors) { setErrors(clientErrors); return }
+    if (clientErrors) { showErrors(clientErrors, setErrors); return }
 
     setLoading(true)
     setServerErrors({})
@@ -369,7 +460,7 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
       onClose()
     } catch (err) {
       if (err.fields) {
-        setServerErrors(err.fields)
+        showErrors(err.fields, setServerErrors)
       } else {
         setServerErrors({ _general: err.message })
       }
@@ -385,24 +476,56 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
   const showServerPicker = form.mgmtType === 'ssh-compose'
   const showComposeFields = form.mgmtType === 'ssh-compose'
 
+  const allErrors = { ...serverErrors, ...errors }
+  const tabHasErrors = (t) => Object.keys(allErrors).some(k =>
+    allErrors[k] && k !== '_general' && (t === 'mgmt') === isMgmtErrorKey(k))
+
   const err = (key) => errors[key] || serverErrors[key] || serverErrors[`management.${key.replace('mgmt', '').toLowerCase()}`]
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col">
+      <div
+        ref={dialogRef}
+        className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col"
+        style={tab !== 'main' && mainHeight.current ? { height: mainHeight.current } : undefined}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white">{isEdit ? 'Edit item' : 'Add item'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
         </div>
 
+        {/* Sheet tabs */}
+        <div className="flex gap-1 px-4 border-b border-gray-200 dark:border-gray-700" role="tablist">
+          {TABS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={`relative -mb-px px-3 py-2 text-sm border-b-2 transition-colors ${
+                tab === value
+                  ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400 font-medium'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+              }`}
+            >
+              {label}
+              {tabHasErrors(value) && (
+                <span className="absolute top-1.5 right-0.5 w-1.5 h-1.5 rounded-full bg-red-500" title="Contains errors" />
+              )}
+            </button>
+          ))}
+        </div>
+
         {/* Scrollable body */}
-        <form onSubmit={handleSubmit} className="overflow-y-auto px-4 py-4 flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-4">
 
           {serverErrors._general && (
             <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">{serverErrors._general}</p>
           )}
 
+          {tab === 'main' && (<>
           {/* Basic fields */}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name" required error={err('name')} >
@@ -493,22 +616,49 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
                   {label}
                 </label>
               ))}
-              {form.iconType === 'emoji' && form.iconEmoji && (
-                <span className="text-xl leading-none" title="Selected emoji">{form.iconEmoji}</span>
+              {form.iconType === 'favicon' && (iconMatchesSaved || previewKey) && (
+                <div className="flex items-center gap-2">
+                  {shownIcon
+                    ? <img src={shownIcon} alt="App icon" className={`w-6 h-6 rounded-sm object-contain ${form.iconInvertDark ? 'dark:invert' : ''}`} />
+                    : <span className="text-xs text-gray-400 dark:text-gray-500">{iconLoading ? 'Loading…' : 'No icon'}</span>}
+                  <button
+                    type="button"
+                    onClick={handleReloadIcon}
+                    disabled={iconLoading}
+                    title="Load the app icon / favicon again"
+                    className="flex items-center gap-1 text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+                  >
+                    <span className={`inline-block leading-none ${iconLoading ? 'animate-spin' : ''}`}>↻</span>
+                    {iconLoading ? 'Loading…' : 'Reload'}
+                  </button>
+                </div>
               )}
               {form.iconType === 'emoji' && (
                 <button
+                  ref={emojiButtonRef}
                   type="button"
                   onClick={() => setEmojiPickerOpen(o => !o)}
-                  className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                  aria-haspopup="menu"
+                  aria-expanded={emojiPickerOpen}
+                  title={form.iconEmoji ? 'Change emoji' : 'Choose emoji'}
+                  className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded border text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 ${
+                    emojiPickerOpen ? 'border-blue-500 ring-2 ring-blue-500/30' : 'border-gray-300 dark:border-gray-600'
+                  }`}
                 >
-                  {emojiPickerOpen ? 'Hide emojis' : form.iconEmoji ? 'Change emoji' : 'Choose emoji'}
+                  {form.iconEmoji
+                    ? <span className="text-lg leading-none">{form.iconEmoji}</span>
+                    : 'Choose emoji'}
+                  <span className="text-gray-400 text-[10px]">▾</span>
                 </button>
               )}
             </div>
             {form.iconType === 'favicon' ? (
               <div className="flex flex-col gap-2">
-                <p className="text-xs text-gray-400 dark:text-gray-500">Uses the app icon or favicon of the URL, if available.</p>
+                <p className="text-xs text-gray-400 dark:text-gray-500">
+                  Uses the app icon or favicon of the URL, if available.
+                  {!iconMatchesSaved && !previewKey && ' Enter a URL to load its icon.'}
+                </p>
+                {iconMessage && <p className="text-xs text-amber-600 dark:text-amber-400">{iconMessage}</p>}
                 <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -520,17 +670,21 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
                 </label>
               </div>
             ) : emojiPickerOpen && (
-              <EmojiPicker
+              <EmojiMenu
+                anchorRef={emojiButtonRef}
                 value={form.iconEmoji}
                 onChange={v => { set('iconEmoji', v); setEmojiPickerOpen(false) }}
+                onClose={closeEmojiPicker}
               />
             )}
           </Field>
+          </>)}
 
-          {/* Remote management section */}
-          <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-3 flex flex-col gap-3">
+          {/* Remote management sheet */}
+          {tab === 'mgmt' && (
+          <div className="flex flex-col gap-3">
             <div>
-              <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">Remote management</p>
+              <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">Management type</p>
               <div className="flex gap-3">
                 {MGMT_TYPES.map(t => {
                   const disabled = t === 'ssh-compose' && sshServers.length === 0
@@ -716,6 +870,7 @@ export default function ItemFormModal({ item, token, servers = [], onSave, onSav
               </>
             )}
           </div>
+          )}
         </form>
 
         {/* Footer */}

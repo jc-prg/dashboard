@@ -283,6 +283,22 @@ async function refreshAllIcons(items, timeoutMs) {
   return { total: targets.length, found: results.filter(Boolean).length }
 }
 
+// Reload one item's icon now, ignoring the cache (manual reload from the edit dialog).
+// → { icon, found }: icon is the fresh one, or the stored one when the app is unreachable;
+// found tells whether an icon could be loaded right now.
+async function reloadIcon(item, timeoutMs) {
+  if (item.icon_emoji || !item.url || iconSources(item).length === 0) return { icon: null, found: false }
+  const icon = await refreshIcon(item, timeoutMs).catch(() => null)
+  return { icon, found: !!iconCache[item.id]?.dataUri }
+}
+
+// Look up the icon for unsaved form values (edit dialog preview). Nothing is cached or stored.
+async function previewIcon({ url, health_check }, timeoutMs) {
+  if (typeof url !== 'string' || !url.trim()) return null
+  const item = { url: url.trim(), health_check: typeof health_check === 'string' ? health_check.trim() : undefined }
+  return discoverItemIcon(item, timeoutMs).catch(() => null)
+}
+
 // Drop stored icons of items that no longer exist
 function pruneIcons(itemIds) {
   const keep = new Set(itemIds)
@@ -292,4 +308,4 @@ function pruneIcons(itemIds) {
   saveLastKnown()
 }
 
-module.exports = { getIcon, pruneIcons, refreshAllIcons, findIconLinks, sniffImageType, imageQuality, discoverIcon }
+module.exports = { getIcon, reloadIcon, previewIcon, pruneIcons, refreshAllIcons, findIconLinks, sniffImageType, imageQuality, discoverIcon }

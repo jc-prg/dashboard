@@ -38,7 +38,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
 
   const {
     items, icons, loading, error, refresh,
-    triggerAction, createItem, updateItem, deleteItem, exportConfig, importConfig,
+    triggerAction, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig,
   } = useItems(token, onLogout, isOnline, onTwoFactorRequired)
 
   const availableTags = [...new Set(items.flatMap(i => i.tags ?? []))].sort()
@@ -184,6 +184,8 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         <ItemFormModal
           item={modal.item}
           token={token}
+          icon={modal.item ? icons[modal.item.id] : null}
+          onReloadIcon={reloadIcon}
           servers={items.filter(i => i.category === 'server')}
           onSave={handleSave}
           onSaveCopy={createItem}
