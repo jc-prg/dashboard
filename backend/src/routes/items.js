@@ -1,5 +1,6 @@
 'use strict'
 
+const crypto = require('crypto')
 const { Router } = require('express')
 const { loadConfig, MANAGEMENT_ACTIONS } = require('../config')
 const { getStatus, checkAndCacheItem } = require('../healthcheck')
@@ -41,6 +42,7 @@ function managementInfo(mgmt) {
     cpuWarning: mgmt.cpu_warning ?? null,
     memoryWarning: mgmt.memory_warning ?? null,
     storageWarnings: (mgmt.storage_warnings || []).map(w => ({ mount: w.mount, percent: w.percent })),
+    storageMonitoring: (mgmt.storage_monitoring || []).map(e => ({ path: e.path, maxGb: e.max_gb ?? null })),
   }
 }
 
@@ -62,6 +64,8 @@ function toResponse(item) {
     healthCheck: item.health_check || '',
     iconEmoji: item.icon_emoji || '',
     iconInvertDark: item.icon_invert_dark === true,
+    // Short fingerprint of the uploaded icon, so the client refetches icons when it changes
+    iconImageId: item.icon_image ? crypto.createHash('sha1').update(item.icon_image).digest('hex').slice(0, 12) : '',
     tags: item.tags || [],
     actions: item.actions,
     managementInfo: managementInfo(item.management),

@@ -72,6 +72,147 @@ function checkIntervalMs(item) {
   return (item.management?.check_interval || DEFAULT_CHECK_INTERVAL_S) * 1000
 }
 
+// ─── Storage monitoring (usage within a path) ────────────────────────────────
+
+// du can be slow on big directories, so paths are measured at most every 5 minutes
+const PATH_USAGE_TTL_MS = 5 * 60 * 1000
+const BYTES_PER_GB = 1024 ** 3
+
+// Cache: { [itemId]: { key, list: [{ path, usedBytes }], fetchedAt } }
+const pathUsageCache = {}
+
+function monitoredPaths(item) {
+  const list = item.management?.storage_monitoring
+  return Array.isArray(list) ? list.map(e => e.path).filter(Boolean) : []
+}
+
+// PowerShell has no cycle-safe recursive size, so walk the tree ourselves (Windows):
+// - N:  normalize a path (no trailing separator, except for a drive root like C:\)
+// - RL: resolve a symlink / junction (also chains, max. 20 hops) to its real item, or $null
+// - W:  total file size below a directory (stack walk, no recursion depth limit)
+// - DS: size of a path, of each subdirectory directly inside it, and of the files directly inside it. Links are followed; every real
+//       directory is visited only once (this also breaks cycles), and linked files are only
+//       counted if their directory is not part of the walk anyway. $dirs/$files are DS's
+//       variables, which W sees through PowerShell's dynamic scoping.
+// Only single quotes are used, because the script is passed inside double quotes.
+const PS_DIR_SIZE = [
+  "function N($s){if($s.Length -gt 3){$s.TrimEnd('\\','/')}else{$s}}",
+  "function RL($i,$b){$n=0;while($i -and $i.LinkType -and $n -lt 20){$t=@($i.Target)[0];if(-not $t){return $null};if($t.StartsWith('\\??\\')){$t=$t.Substring(4)};if(-not [IO.Path]::IsPathRooted($t)){$t=Join-Path $b $t};$t=[IO.Path]::GetFullPath($t);$b=Split-Path $t;$i=Get-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue;$n++};if($i -and -not $i.LinkType){$i}else{$null}}",
+  "function W($start,$k){$s=[int64]0;$stack=New-Object System.Collections.Stack;$stack.Push($start)" +
+    ";while($stack.Count){$d=$stack.Pop();foreach($c in @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)){if($c.LinkType){$c=RL $c $d;if(-not $c){continue};if(-not $c.PSIsContainer){$files[(N $c.FullName)]=@($c,$k);continue}};if($c.PSIsContainer){$f=N $c.FullName;if($dirs.Add($f)){$stack.Push($f)}}else{$s+=$c.Length}}};$s}",
+  "function DS($p){$i=Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue;if($i -and $i.LinkType){$i=RL $i (Split-Path $i.FullName)};if(-not $i){return};if(-not $i.PSIsContainer){Write-Host ('PATH:'+$p+'='+$i.Length);return}" +
+    ";$dirs=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase);$files=@{};$kids=@{};$loose=[int64]0;$r=N $i.FullName;[void]$dirs.Add($r)" +
+    ";foreach($c in @(Get-ChildItem -LiteralPath $r -Force -ErrorAction SilentlyContinue)){$k=$c.Name;if($c.LinkType){$c=RL $c $r;if(-not $c){continue};if(-not $c.PSIsContainer){$files[(N $c.FullName)]=@($c,$null);continue}};if($c.PSIsContainer){$f=N $c.FullName;if($dirs.Add($f)){$kids[$k]=W $f $k}}else{$loose+=$c.Length}}" +
+    ";foreach($e in $files.Values){if(-not $dirs.Contains((N $e[0].DirectoryName))){if($e[1] -eq $null){$loose+=$e[0].Length}else{$kids[$e[1]]=[int64]$kids[$e[1]]+$e[0].Length}}}" +
+    ";$sum=$loose;foreach($v in $kids.Values){$sum+=$v};Write-Host ('PATH:'+$p+'='+$sum);Write-Host ('FILES:'+$p+'='+$loose);foreach($k in $kids.Keys){Write-Host ('SUB:'+$p+'|'+$k+'='+$kids[$k])}}",
+].join('; ')
+
+// Paths are validated to letters, digits, / \ . _ - and spaces (no |), so single quotes are safe.
+// Symlinks are followed (also when the path itself is one) without looping on cycles.
+// Windows output per existing path: PATH:<path>=<bytes>, FILES:<path>=<bytes of the files directly
+// inside> and SUB:<path>|<subdirectory>=<bytes>
+function buildPathUsageScript(paths) {
+  return PS_DIR_SIZE + '; ' + paths.map(p => `DS '${p}'`).join('; ')
+}
+
+function buildPathUsageCommand(paths, os) {
+  if (os === 'windows') return `powershell -NoProfile -Command "${buildPathUsageScript(paths)}"`
+  // du -L follows symlinks; GNU and BusyBox du skip directory cycles and count every file
+  // only once, even when it is reachable through several links. -d 1 also lists every
+  // subdirectory directly inside the path ("<KiB>\t<path>/<dir>"), the path's total comes last;
+  // the files directly inside are the rest. Unreadable subdirs are skipped, missing paths print nothing.
+  return paths.map(p => `echo 'DU:${p}'; du -kL -d 1 -- '${p}' 2>/dev/null; echo 'DUEND'`).join('; ') + '; true'
+}
+
+const MAX_PATH_CHILDREN = 30
+
+// Largest subdirectories first; the rest is summed up in `others`.
+// filesBytes: files directly inside the path (defaults to what the subdirectories don't cover)
+function withChildren(entry, children, filesBytes) {
+  children.sort((a, b) => b.usedBytes - a.usedBytes)
+  const rest = children.slice(MAX_PATH_CHILDREN)
+  return {
+    ...entry,
+    children: children.slice(0, MAX_PATH_CHILDREN),
+    others: rest.length ? { count: rest.length, usedBytes: rest.reduce((sum, c) => sum + c.usedBytes, 0) } : null,
+    filesBytes: filesBytes ?? Math.max(0, entry.usedBytes - children.reduce((sum, c) => sum + c.usedBytes, 0)),
+  }
+}
+
+function parsePathUsage(stdout) {
+  const list = []
+  const windows = new Map() // path → { entry, children, filesBytes } for PATH:/FILES:/SUB: lines
+  let block = null          // du output between DU:<path> and DUEND
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('DU:')) { block = { path: line.slice(3).trim(), rows: [] }; continue }
+    if (line.trim() === 'DUEND') {
+      if (block?.rows.length) {
+        const total = block.rows[block.rows.length - 1]
+        const prefix = total.full.replace(/\/+$/, '') + '/'
+        const children = block.rows.slice(0, -1)
+          .filter(r => r.full.startsWith(prefix))
+          .map(r => ({ name: r.full.slice(prefix.length), usedBytes: r.kib * 1024 }))
+        list.push(withChildren({ path: block.path, usedBytes: total.kib * 1024 }, children))
+      }
+      block = null
+      continue
+    }
+    if (block) {
+      const m = /^(\d+)\t(.+)$/.exec(line)
+      if (m) block.rows.push({ kib: Number(m[1]), full: m[2] })
+      continue
+    }
+    const kind = /^(PATH|FILES|SUB):/.exec(line)?.[1]
+    if (!kind) continue
+    const rest = line.slice(kind.length + 1).replace(/\r$/, '')
+    const eqIdx = rest.lastIndexOf('=')
+    const bytes = Number(rest.slice(eqIdx + 1))
+    if (eqIdx <= 0 || !Number.isFinite(bytes)) continue
+    const key = rest.slice(0, eqIdx)
+    const sep = kind === 'SUB' ? key.indexOf('|') : -1
+    if (kind === 'SUB' && sep <= 0) continue
+    const path = kind === 'SUB' ? key.slice(0, sep) : key
+    if (!windows.has(path)) windows.set(path, { entry: null, children: [], filesBytes: undefined })
+    const w = windows.get(path)
+    if (kind === 'PATH') w.entry = { path, usedBytes: bytes }
+    else if (kind === 'FILES') w.filesBytes = bytes
+    else w.children.push({ name: key.slice(sep + 1), usedBytes: bytes })
+  }
+  for (const { entry, children, filesBytes } of windows.values()) {
+    if (entry) list.push(withChildren(entry, children, filesBytes))
+  }
+  return list
+}
+
+// Usage of the monitored paths → { list, fetchedAt }; failures keep the last known values
+async function fetchPathUsage(item, os) {
+  const paths = monitoredPaths(item)
+  if (paths.length === 0) return { list: [], fetchedAt: null }
+  const key = JSON.stringify([os, paths])
+  const cached = pathUsageCache[item.id]?.key === key ? pathUsageCache[item.id] : null
+  if (cached && Date.now() - cached.fetchedAt < Math.max(checkIntervalMs(item), PATH_USAGE_TTL_MS)) {
+    return cached
+  }
+  const mgmt = item.management
+  try {
+    const sshResult = await runSshCommand({
+      host: mgmt.host,
+      port: mgmt.port || 22,
+      user: mgmt.user,
+      keyPath: mgmt.ssh_key,
+      command: buildPathUsageCommand(paths, os),
+      timeoutMs: 15000,
+      commandTimeoutMs: 120000,
+    })
+    const list = parsePathUsage(sshResult.stdout)
+    pathUsageCache[item.id] = { key, list, fetchedAt: Date.now() }
+    return pathUsageCache[item.id]
+  } catch (err) {
+    console.warn(`[serverDetails] Failed to measure monitored paths of "${item.id}": ${err.message}`)
+    return cached || { list: [], fetchedAt: null }
+  }
+}
+
 async function fetchServerDetails(item, { force = false } = {}) {
   const cached = detailsCache[item.id]
   if (!force && cached && Date.now() - new Date(cached.fetchedAt).getTime() < checkIntervalMs(item)) {
@@ -91,8 +232,11 @@ async function fetchServerDetails(item, { force = false } = {}) {
     timeoutMs: 15000,
   })
 
+  const pathUsage = await fetchPathUsage(item, os)
   const data = {
     ...parseOutput(sshResult.stdout),
+    pathUsage: pathUsage.list,
+    pathUsageFetchedAt: pathUsage.fetchedAt ? new Date(pathUsage.fetchedAt).toISOString() : null,
     fetchedAt: new Date().toISOString(),
     os,
   }
@@ -152,7 +296,7 @@ function memoryPercent(details) {
 }
 
 // Compare current usage against the thresholds in management (cpu_warning, memory_warning,
-// storage_warnings per mount). Unset thresholds and mounts the server doesn't report never warn.
+// storage_warnings per mount, storage_monitoring per path in GB). Unset thresholds and mounts the server doesn't report never warn.
 function computeWarnings(item, details) {
   const mgmt = item.management
   if (!details || !mgmt) return []
@@ -194,6 +338,23 @@ function computeWarnings(item, details) {
       message: `Low storage on ${mount}: ${usedPercent}% used (warning at ${percent}%)`,
     })
   }
+
+  const monitoring = Array.isArray(mgmt.storage_monitoring) ? mgmt.storage_monitoring : []
+  for (const { path, max_gb: maxGb } of monitoring) {
+    if (typeof maxGb !== 'number') continue
+    const entry = details.pathUsage?.find(p => p.path === path)
+    if (!entry) continue
+    const usedGb = entry.usedBytes / BYTES_PER_GB
+    if (usedGb < maxGb) continue
+    const shown = Math.round(usedGb * 10) / 10
+    warnings.push({
+      type: 'path',
+      path,
+      usedGb: shown,
+      threshold: maxGb,
+      message: `High storage usage in ${path}: ${shown} GB used (warning at ${maxGb} GB)`,
+    })
+  }
   return warnings
 }
 
@@ -208,7 +369,9 @@ function needsWarningPoll(item) {
   const mgmt = item.management
   if (mgmt?.type !== 'ssh-server') return false
   return typeof mgmt.cpu_warning === 'number' || typeof mgmt.memory_warning === 'number' ||
-    mgmt.storage_warnings?.length > 0
+    mgmt.storage_warnings?.length > 0 ||
+    // Paths without a limit are only measured when the details are opened
+    (Array.isArray(mgmt.storage_monitoring) && mgmt.storage_monitoring.some(e => typeof e.max_gb === 'number'))
 }
 
 // Item ids with an SSH fetch in progress, so slow servers aren't queried twice at once
@@ -261,6 +424,9 @@ module.exports = {
   fetchComposeStorage,
   computeWarnings,
   getWarnings,
+  buildPathUsageCommand,
+  buildPathUsageScript,
+  parsePathUsage,
   needsWarningPoll,
   refreshDetails,
   isDue,

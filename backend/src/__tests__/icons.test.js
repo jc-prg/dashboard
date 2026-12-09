@@ -246,6 +246,17 @@ describe('reloadIcon', () => {
     expect(await icons.previewIcon({}, 1000)).toBeNull()
   })
 
+  it('returns the uploaded icon without fetching anything', async () => {
+    global.fetch = jest.fn()
+    const icons = load()
+    const item = { id: 'u', url: 'http://app.local/', icon_image: 'data:image/png;base64,AA' }
+    expect(await icons.getIcon(item, 1000)).toBe('data:image/png;base64,AA')
+    expect(await icons.getIcon({ id: 'srv', icon_image: 'data:image/png;base64,BB' }, 1000)).toBe('data:image/png;base64,BB')
+    expect(await icons.reloadIcon(item, 1000)).toEqual({ icon: 'data:image/png;base64,AA', found: true })
+    expect(await icons.refreshAllIcons([item], 1000)).toEqual({ total: 0, found: 0 })
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+
   it('does nothing for emoji items', async () => {
     expect(await load().reloadIcon({ id: 'e', url: 'http://app.local/', icon_emoji: '🚀' }, 1000))
       .toEqual({ icon: null, found: false })

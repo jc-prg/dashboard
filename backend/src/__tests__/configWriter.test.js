@@ -333,3 +333,68 @@ describe('icon_invert_dark', () => {
     expect(buildItem({ name: 'X', url: 'http://x' }, 'x').icon_invert_dark).toBeUndefined()
   })
 })
+
+describe('icon_image', () => {
+  const { buildItem } = require('../configWriter')
+  const base = { name: 'X', url: 'http://x' }
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  const pngUri = `data:image/png;base64,${PNG.toString('base64')}`
+
+  it('accepts a PNG data URI and stores it with the sniffed type', () => {
+    expect(validate({ ...base, icon_image: pngUri })).toBeNull()
+    // Declared type is replaced by the real one
+    const item = buildItem({ ...base, icon_image: `data:image/jpeg;base64,${PNG.toString('base64')}` }, 'x')
+    expect(item.icon_image).toBe(pngUri)
+  })
+  it('accepts an SVG data URI', () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64')
+    expect(validate({ ...base, icon_image: `data:image/svg+xml;base64,${svg}` })).toBeNull()
+  })
+  it.each([
+    'http://example.com/icon.png',
+    'data:text/html;base64,PGh0bWw+',
+    `data:image/png;base64,${Buffer.from('not an image').toString('base64')}`,
+    `data:image/png;base64,${Buffer.concat([PNG, Buffer.alloc(300 * 1024)]).toString('base64')}`,
+    42,
+  ])('rejects %p', (v) => {
+    expect(validate({ ...base, icon_image: v })).toHaveProperty('icon_image')
+  })
+  it('is dropped when an emoji is set, and keeps invert-dark otherwise', () => {
+    expect(buildItem({ ...base, icon_emoji: '🚀', icon_image: pngUri }, 'x').icon_image).toBeUndefined()
+    const item = buildItem({ ...base, icon_image: pngUri, icon_invert_dark: true }, 'x')
+    expect(item.icon_image).toBe(pngUri)
+    expect(item.icon_invert_dark).toBe(true)
+  })
+})
+
+describe('storage_monitoring', () => {
+  const { buildItem } = require('../configWriter')
+  const srv = (storage_monitoring) => ({
+    name: 'S',
+    management: { type: 'ssh-server', host: 'h', user: 'u', ssh_key: '/app/config/secrets/k', storage_monitoring },
+  })
+
+  it('accepts Linux and Windows paths with a GB limit', () => {
+    expect(validate(srv([{ path: '/srv/my data', max_gb: 50 }, { path: 'D:\\Backups', max_gb: 0.5 }]))).toBeNull()
+  })
+  it.each([
+    [[{ path: 'relative/path', max_gb: 1 }], 'must be absolute'],
+    [[{ path: "/srv/it's", max_gb: 1 }], 'must be absolute'],
+    [[{ path: '/srv/$(reboot)', max_gb: 1 }], 'must be absolute'],
+    [[{ path: '/srv', max_gb: 0 }], 'greater than 0'],
+    [[{ path: '/srv', max_gb: 'abc' }], 'greater than 0'],
+    [[{ path: '/srv', max_gb: 1 }, { path: '/srv', max_gb: 2 }], 'listed twice'],
+    ['nope', 'must be a list'],
+  ])('rejects %p', (list, msg) => {
+    expect(validate(srv(list))['management.storage_monitoring']).toContain(msg)
+  })
+  it('stores trimmed paths and numeric limits', () => {
+    expect(buildItem(srv([{ path: ' /srv ', max_gb: '12.5' }]), 's').management.storage_monitoring)
+      .toEqual([{ path: '/srv', max_gb: 12.5 }])
+    expect(buildItem(srv([]), 's').management.storage_monitoring).toBeUndefined()
+  })
+  it('allows paths without a limit (measure only)', () => {
+    expect(validate(srv([{ path: '/srv' }, { path: '/var', max_gb: '' }]))).toBeNull()
+    expect(buildItem(srv([{ path: '/srv', max_gb: '' }]), 's').management.storage_monitoring).toEqual([{ path: '/srv' }])
+  })
+})

@@ -106,8 +106,8 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
     }
   }, [])
 
-  // App icons / favicons — refetched only when the set of item URLs changes
-  const iconKey = items.map(i => `${i.id}=${i.url ?? ''}`).join('|')
+  // App icons / favicons — refetched only when the set of item URLs or uploaded icons changes
+  const iconKey = items.map(i => `${i.id}=${i.url ?? ''}#${i.iconImageId ?? ''}`).join('|')
   useEffect(() => {
     if (!isOnline || !iconKey) return
     let cancelled = false

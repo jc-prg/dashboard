@@ -135,3 +135,97 @@ describe('fetchComposeStorage', () => {
     await expect(fetchComposeStorage(app('cs4'), [srv])).rejects.toThrow('Could not determine')
   })
 })
+
+describe('storage monitoring', () => {
+  const { buildPathUsageCommand, parsePathUsage, needsWarningPoll } = require('../serverDetails')
+  const GB = 1024 ** 3
+  function monitored(storage_monitoring, id = 'mon') {
+    return { id, management: { type: 'ssh-server', host: 'h', user: 'u', ssh_key: 'k', storage_monitoring } }
+  }
+
+  it('warns when the usage within a path reaches max_gb', () => {
+    const d = { pathUsage: [{ path: '/srv/data', usedBytes: 55 * GB }, { path: '/var/log', usedBytes: 1 * GB }] }
+    expect(computeWarnings(monitored([{ path: '/srv/data', max_gb: 50 }, { path: '/var/log', max_gb: 2 }]), d)).toEqual([
+      expect.objectContaining({ type: 'path', path: '/srv/data', usedGb: 55, threshold: 50 }),
+    ])
+    expect(computeWarnings(monitored([{ path: '/missing', max_gb: 1 }]), d)).toEqual([])
+    // Without a limit the path is only measured
+    expect(computeWarnings(monitored([{ path: '/srv/data' }]), d)).toEqual([])
+  })
+
+  it('builds quoted du / PowerShell commands', () => {
+    // -L follows symlinks; du itself skips cycles
+    expect(buildPathUsageCommand(['/srv/my data'], 'linux')).toContain(`du -kL -d 1 -- '/srv/my data'`)
+    const ps = buildPathUsageCommand(['D:\\Backups'], 'windows')
+    expect(ps).toContain(`DS 'D:\\Backups'`)
+    // The script is passed in double quotes, so it must not contain any itself
+    expect(ps.slice('powershell -NoProfile -Command "'.length, -1)).not.toContain('"')
+  })
+
+  it('parses du output with the subdirectories, largest first, and the files as the rest', () => {
+    const out = "DU:/srv/\n4\t/srv/empty\n2048\t/srv/docker\n1\t/srv/a=b\n2060\t/srv/\nDUEND\n" +
+      'DU:/missing\nDUEND\nnoise\n'
+    expect(parsePathUsage(out)).toEqual([{
+      path: '/srv/',
+      usedBytes: 2060 * 1024,
+      children: [
+        { name: 'docker', usedBytes: 2048 * 1024 },
+        { name: 'empty', usedBytes: 4 * 1024 },
+        { name: 'a=b', usedBytes: 1024 },
+      ],
+      others: null,
+      filesBytes: 7 * 1024,
+    }])
+  })
+
+  it('parses the PATH/SUB lines of the Windows script', () => {
+    const out = 'PATH:C:\\Data=350\r\nFILES:C:\\Data=50\r\nSUB:C:\\Data|logs=200\r\nSUB:C:\\Data|x=y=100\r\nPATH:D:\\file.bin=5\r\n'
+    expect(parsePathUsage(out)).toEqual([
+      { path: 'C:\\Data', usedBytes: 350, children: [{ name: 'logs', usedBytes: 200 }, { name: 'x=y', usedBytes: 100 }], others: null, filesBytes: 50 },
+      { path: 'D:\\file.bin', usedBytes: 5, children: [], others: null, filesBytes: 5 },
+    ])
+  })
+
+  it('keeps the 30 largest entries and sums up the rest', () => {
+    const rows = Array.from({ length: 35 }, (_, i) => `${i + 1}\t/d/e${i + 1}`).join('\n')
+    const [entry] = parsePathUsage(`DU:/d\n${rows}\n999\t/d\nDUEND\n`)
+    expect(entry.children).toHaveLength(30)
+    expect(entry.children[0]).toEqual({ name: 'e35', usedBytes: 35 * 1024 })
+    expect(entry.others).toEqual({ count: 5, usedBytes: (1 + 2 + 3 + 4 + 5) * 1024 })
+    // Files = total minus all subdirectories, including the ones summed up in others
+    expect(entry.filesBytes).toBe((999 - 35 * 36 / 2) * 1024)
+  })
+
+  it('measures paths with a second SSH call and caches the result', async () => {
+    runSshCommand.mockReset()
+    runSshCommand
+      .mockResolvedValueOnce({ stdout: 'STORAGE:/=10%|1G\n' })
+      .mockResolvedValueOnce({ stdout: `DU:/srv\n${3 * 1024 * 1024}\t/srv/data\n${3 * 1024 * 1024}\t/srv\nDUEND\n` })
+      .mockResolvedValueOnce({ stdout: 'STORAGE:/=10%|1G\n' })
+    const item = monitored([{ path: '/srv', max_gb: 2 }], 'mon-cache')
+    const first = await fetchServerDetails(item, { force: true })
+    expect(first.pathUsage).toEqual([{ path: '/srv', usedBytes: 3 * GB, children: [{ name: 'data', usedBytes: 3 * GB }], others: null, filesBytes: 0 }])
+    const second = await fetchServerDetails(item, { force: true })
+    expect(second.pathUsage).toEqual(first.pathUsage)
+    expect(runSshCommand).toHaveBeenCalledTimes(3) // du not repeated within the TTL
+    expect(getWarnings(item)).toEqual([expect.objectContaining({ type: 'path', path: '/srv' })])
+  })
+
+  it('keeps details working when measuring fails', async () => {
+    runSshCommand.mockReset()
+    runSshCommand
+      .mockResolvedValueOnce({ stdout: 'STORAGE:/=10%|1G\n' })
+      .mockRejectedValueOnce(new Error('timeout'))
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const d = await fetchServerDetails(monitored([{ path: '/srv', max_gb: 2 }], 'mon-fail'), { force: true })
+    expect(d.pathUsage).toEqual([])
+    expect(d.storageList).toHaveLength(1)
+    warn.mockRestore()
+  })
+
+  it('makes the server polled in the background', () => {
+    expect(needsWarningPoll(monitored([{ path: '/srv', max_gb: 1 }]))).toBe(true)
+    expect(needsWarningPoll(monitored([]))).toBe(false)
+    expect(needsWarningPoll(monitored([{ path: '/srv' }]))).toBe(false)
+  })
+})

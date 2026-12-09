@@ -49,6 +49,7 @@ function loadConfig() {
       url: item.url || null,
       health_check: item.health_check || null,
       icon_emoji: item.icon_emoji || null,
+      icon_image: item.icon_image || null,
       icon_invert_dark: item.icon_invert_dark === true,
       tags: item.tags || [],
       management: mgmt,

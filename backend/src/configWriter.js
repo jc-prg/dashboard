@@ -12,6 +12,22 @@ const ALLOWED_MANAGEMENT_TYPES = ['ssh-server', 'ssh-compose']
 // A single emoji: pictographs, flags, keycaps, ZWJ sequences, variation selectors, tag sequences
 const EMOJI_RE = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])[\p{Emoji}\p{Emoji_Component}\u200d\ufe0f\u{e0020}-\u{e007f}]+$/u
 
+// Uploaded icons are stored inline as base64 data URIs
+const MAX_ICON_IMAGE_BYTES = 256 * 1024
+const ICON_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/x-icon']
+
+// Decode and check an uploaded icon → normalized data URI, or null if invalid
+function normalizeIconImage(value) {
+  if (typeof value !== 'string') return null
+  const m = /^data:image\/[a-z0-9.+-]+;base64,([a-z0-9+/=\s]+)$/i.exec(value.trim())
+  if (!m) return null
+  const body = Buffer.from(m[1].replace(/\s+/g, ''), 'base64')
+  if (body.length === 0 || body.length > MAX_ICON_IMAGE_BYTES) return null
+  const type = require('./icons').sniffImageType(body)
+  if (!ICON_IMAGE_TYPES.includes(type)) return null
+  return `data:${type};base64,${body.toString('base64')}`
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function slugify(name) {
@@ -64,6 +80,33 @@ function validateStorageWarnings(list) {
   return null
 }
 
+// storage_monitoring: [{ path: '/srv/data', max_gb: 50 }] — warn when the usage within path reaches max_gb.
+// Without max_gb the path is only measured (shown in the server details), never warned about.
+// Paths are quoted in shell/PowerShell commands, so quotes and other special characters are not allowed.
+const MONITOR_PATH_RE = /^(\/|[A-Za-z]:\\)[A-Za-z0-9/\\._ -]*$/
+const MAX_MONITOR_GB = 1000000
+
+function validateStorageMonitoring(list) {
+  if (list == null) return null
+  if (!Array.isArray(list)) return 'must be a list'
+  const seen = new Set()
+  for (const entry of list) {
+    const path = typeof entry?.path === 'string' ? entry.path.trim() : ''
+    if (!path || path.length > 256) return 'each entry needs a path'
+    if (!MONITOR_PATH_RE.test(path)) {
+      return `path "${path}" must be absolute and only contain letters, numbers, spaces, /, \\, ., -, _`
+    }
+    if (seen.has(path)) return `path "${path}" is listed twice`
+    seen.add(path)
+    if (entry.max_gb === '' || entry.max_gb == null) continue
+    const maxGb = Number(entry.max_gb)
+    if (!Number.isFinite(maxGb) || maxGb <= 0 || maxGb > MAX_MONITOR_GB) {
+      return `limit for "${path}" must be a number of GB greater than 0, or empty`
+    }
+  }
+  return null
+}
+
 function validate(data) {
   const errors = {}
 
@@ -81,6 +124,10 @@ function validate(data) {
     if (typeof data.icon_emoji !== 'string' || data.icon_emoji.length > 32 || !EMOJI_RE.test(data.icon_emoji)) {
       errors.icon_emoji = 'must be a single emoji'
     }
+  }
+
+  if (data.icon_image != null && data.icon_image !== '' && !normalizeIconImage(data.icon_image)) {
+    errors.icon_image = `must be a PNG, JPEG, GIF, WebP, SVG or ICO image of at most ${MAX_ICON_IMAGE_BYTES / 1024} KB`
   }
 
   const mgmt = data.management
@@ -110,6 +157,8 @@ function validate(data) {
       }
       const swError = validateStorageWarnings(mgmt.storage_warnings)
       if (swError) errors['management.storage_warnings'] = swError
+      const smError = validateStorageMonitoring(mgmt.storage_monitoring)
+      if (smError) errors['management.storage_monitoring'] = smError
       for (const key of ['cpu_warning', 'memory_warning']) {
         if (mgmt[key] != null && !isIntInRange(mgmt[key], 1, 100)) {
           errors[`management.${key}`] = 'must be a whole number between 1 and 100'
@@ -137,7 +186,10 @@ function buildItem(data, id) {
   if (data.description?.trim()) item.description = data.description.trim()
   if (data.health_check?.trim()) item.health_check = data.health_check.trim()
   if (data.icon_emoji) item.icon_emoji = data.icon_emoji
-  else if (data.icon_invert_dark === true) item.icon_invert_dark = true
+  else {
+    if (data.icon_image) item.icon_image = normalizeIconImage(data.icon_image)
+    if (data.icon_invert_dark === true) item.icon_invert_dark = true
+  }
 
   const tags = (data.tags || []).map(t => String(t).trim()).filter(Boolean)
   if (tags.length) item.tags = tags
@@ -176,6 +228,13 @@ function buildItem(data, id) {
           mount: w.mount.trim(),
           percent: Number(w.percent),
         }))
+      }
+      if (mgmt.storage_monitoring?.length) {
+        item.management.storage_monitoring = mgmt.storage_monitoring.map(e => (
+          e.max_gb === '' || e.max_gb == null
+            ? { path: e.path.trim() }
+            : { path: e.path.trim(), max_gb: Number(e.max_gb) }
+        ))
       }
     }
   }

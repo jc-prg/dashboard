@@ -7,6 +7,54 @@ const CATEGORIES = ['project', 'server', 'tool']
 const MGMT_TYPES = ['none', 'ssh-server', 'ssh-compose']
 const OS_OPTIONS = ['linux', 'windows']
 
+// Uploaded icons: small files are kept as they are (animated GIF, ICO, SVG); larger
+// raster images are scaled down in the browser so items.yml stays small.
+const ICON_UPLOAD_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon,.ico'
+const ICON_KEEP_BYTES = 64 * 1024
+const ICON_MAX_BYTES = 200 * 1024       // backend accepts up to 256 KB
+const ICON_MAX_FILE_BYTES = 10 * 1024 * 1024
+const ICON_MAX_PX = 192
+
+function readAsDataUri(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('Could not read the file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Not a supported image'))
+    img.src = src
+  })
+}
+
+async function imageFileToDataUri(file) {
+  if (file.size > ICON_MAX_FILE_BYTES) throw new Error('The file is too large (max. 10 MB)')
+  // Some systems report no type for .ico files; the backend checks the real type anyway
+  const type = file.type.startsWith('image/') ? file.type : 'image/x-icon'
+  const original = (await readAsDataUri(file)).replace(/^data:[^;,]*/, `data:${type}`)
+  const img = await loadImage(original)
+  if (file.size <= ICON_KEEP_BYTES) return original
+  if (type === 'image/svg+xml') {
+    if (file.size <= ICON_MAX_BYTES) return original
+    throw new Error('The SVG file is too large (max. 200 KB)')
+  }
+  const scale = Math.min(1, ICON_MAX_PX / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+  let result = canvas.toDataURL('image/png')
+  if (result.length * 0.75 > ICON_MAX_BYTES) result = canvas.toDataURL('image/webp', 0.9)
+  if (result.length * 0.75 > ICON_MAX_BYTES) throw new Error('The image is too large, even after scaling it down')
+  return result
+}
+
 function slugify(name) {
   return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 }
@@ -15,7 +63,7 @@ function emptyForm() {
   return {
     name: '', id: '', category: 'project', description: '',
     url: '', healthCheck: '', tags: '',
-    iconType: 'favicon', iconEmoji: '', iconInvertDark: false,
+    iconType: 'favicon', iconEmoji: '', iconImage: null, iconInvertDark: false,
     mgmtType: 'none',
     mgmtOs: 'linux',
     mgmtAllowReboot: true,
@@ -23,6 +71,7 @@ function emptyForm() {
     mgmtHost: '', mgmtPort: '22', mgmtUser: '', mgmtSshKey: '',
     mgmtCheckInterval: '60', mgmtCpuWarning: '', mgmtMemoryWarning: '',
     mgmtStorageWarnings: [],
+    mgmtStorageMonitoring: [],
     mgmtComposeDir: '', mgmtComposeFile: '', mgmtComposeService: '',
   }
 }
@@ -37,8 +86,9 @@ function itemToForm(item) {
     url: item.url || '',
     healthCheck: item.healthCheck || '',
     tags: (item.tags || []).join(', '),
-    iconType: item.iconEmoji ? 'emoji' : 'favicon',
+    iconType: item.iconEmoji ? 'emoji' : item.iconImageId ? 'upload' : 'favicon',
     iconEmoji: item.iconEmoji || '',
+    iconImage: null, // newly chosen image; null keeps the saved one
     iconInvertDark: item.iconInvertDark === true,
     mgmtType: m?.type || 'none',
     mgmtOs: m?.os || 'linux',
@@ -52,13 +102,15 @@ function itemToForm(item) {
     mgmtCpuWarning: m?.cpuWarning != null ? String(m.cpuWarning) : '',
     mgmtMemoryWarning: m?.memoryWarning != null ? String(m.memoryWarning) : '',
     mgmtStorageWarnings: (m?.storageWarnings || []).map(w => ({ mount: w.mount, percent: String(w.percent) })),
+    mgmtStorageMonitoring: (m?.storageMonitoring || []).map(e => ({ path: e.path, maxGb: e.maxGb != null ? String(e.maxGb) : '' })),
     mgmtComposeDir: m?.composeDir || '',
     mgmtComposeFile: m?.composeFile || '',
     mgmtComposeService: m?.composeService || '',
   }
 }
 
-function formToBody(form, isEdit) {
+// savedImage: the item's currently uploaded icon, kept when no new image was chosen
+function formToBody(form, isEdit, savedImage) {
   const body = {
     name: form.name.trim(),
     category: form.category,
@@ -68,7 +120,8 @@ function formToBody(form, isEdit) {
   if (form.description.trim()) body.description = form.description.trim()
   if (form.healthCheck.trim()) body.health_check = form.healthCheck.trim()
   if (form.iconType === 'emoji' && form.iconEmoji) body.icon_emoji = form.iconEmoji
-  if (form.iconType === 'favicon' && form.iconInvertDark) body.icon_invert_dark = true
+  if (form.iconType === 'upload') body.icon_image = form.iconImage || savedImage
+  if (form.iconType !== 'emoji' && form.iconInvertDark) body.icon_invert_dark = true
   body.tags = form.tags.split(',').map(t => t.trim()).filter(Boolean)
 
   if (form.mgmtType !== 'none') {
@@ -97,6 +150,11 @@ function formToBody(form, isEdit) {
           mount: w.mount.trim(),
           percent: Number(w.percent),
         })),
+        storage_monitoring: filledStorageMonitoring(form).map(e => (
+          String(e.maxGb).trim()
+            ? { path: e.path.trim(), max_gb: Number(e.maxGb) }
+            : { path: e.path.trim() } // measure only, no warning
+        )),
         check_interval: Number(form.mgmtCheckInterval) || 60,
       }
       if (form.mgmtCpuWarning.trim()) body.management.cpu_warning = Number(form.mgmtCpuWarning)
@@ -117,6 +175,28 @@ function filledStorageWarnings(form) {
   return form.mgmtStorageWarnings.filter(w => w.mount.trim() || String(w.percent).trim())
 }
 
+function filledStorageMonitoring(form) {
+  return form.mgmtStorageMonitoring.filter(e => e.path.trim() || String(e.maxGb).trim())
+}
+
+// Same rules as the backend: the path is quoted in shell / PowerShell commands
+const MONITOR_PATH_RE = /^(\/|[A-Za-z]:\\)[A-Za-z0-9/\\._ -]*$/
+
+function validateStorageMonitoring(form) {
+  const seen = new Set()
+  for (const e of filledStorageMonitoring(form)) {
+    const path = e.path.trim()
+    if (!path) return 'Enter a path'
+    if (!MONITOR_PATH_RE.test(path)) return `${path}: use an absolute path with letters, numbers, spaces, / \\ . - _ only`
+    if (seen.has(path)) return `${path} is listed twice`
+    seen.add(path)
+    if (String(e.maxGb).trim() === '') continue // measure only
+    const gb = Number(e.maxGb)
+    if (!Number.isFinite(gb) || gb <= 0) return `Limit for ${path} must be a number of GB greater than 0, or empty`
+  }
+  return null
+}
+
 function validateStorageWarnings(form) {
   const seen = new Set()
   for (const w of filledStorageWarnings(form)) {
@@ -130,24 +210,33 @@ function validateStorageWarnings(form) {
   return null
 }
 
-const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.']]
+const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.'], ['monitoring', 'Monitoring']]
 
-function isMgmtErrorKey(key) {
-  return key.startsWith('mgmt') || key.startsWith('management')
+const MONITORING_ERROR_KEYS = [
+  'mgmtCheckInterval', 'mgmtCpuWarning', 'mgmtMemoryWarning', 'mgmtStorageWarnings', 'mgmtStorageMonitoring',
+  'management.check_interval', 'management.cpu_warning', 'management.memory_warning',
+  'management.storage_warnings', 'management.storage_monitoring',
+]
+
+// Sheet that shows the field of an error key
+function tabOfErrorKey(key) {
+  if (MONITORING_ERROR_KEYS.includes(key)) return 'monitoring'
+  return key.startsWith('mgmt') || key.startsWith('management') ? 'mgmt' : 'main'
 }
 
-// The tab whose fields contain the given errors; the Main tab wins if both have some
+// The first tab (in display order) whose fields contain one of the given errors
 function tabForErrors(errs) {
   const keys = Object.keys(errs).filter(k => errs[k] && k !== '_general')
   if (keys.length === 0) return null
-  return keys.some(k => !isMgmtErrorKey(k)) ? 'main' : 'mgmt'
+  return TABS.map(([t]) => t).find(t => keys.some(k => tabOfErrorKey(k) === t))
 }
 
-function validateForm(form) {
+function validateForm(form, savedImage) {
   const errs = {}
   if (!form.name.trim()) errs.name = 'Required'
   if (!form.url.trim() && form.mgmtType !== 'ssh-server') errs.url = 'Required'
   if (form.iconType === 'emoji' && !form.iconEmoji) errs.iconEmoji = 'Select an emoji'
+  if (form.iconType === 'upload' && !(form.iconImage || savedImage)) errs.iconImage = 'Choose an image'
   if (form.mgmtType !== 'none') {
     if (form.mgmtType === 'ssh-compose') {
       if (!form.mgmtServerId) errs.mgmtServerId = 'Required'
@@ -158,6 +247,8 @@ function validateForm(form) {
       if (!form.mgmtSshKey.trim()) errs.mgmtSshKey = 'Required'
       const swErr = validateStorageWarnings(form)
       if (swErr) errs.mgmtStorageWarnings = swErr
+      const smErr = validateStorageMonitoring(form)
+      if (smErr) errs.mgmtStorageMonitoring = smErr
       for (const key of ['mgmtCpuWarning', 'mgmtMemoryWarning']) {
         if (form[key].trim() && !isIntBetween(form[key], 1, 100)) errs[key] = '1–100 or empty'
       }
@@ -310,6 +401,65 @@ function StorageWarningsEditor({ rows, onChange, knownMounts, error }) {
   )
 }
 
+// Usage within a path (measured with du / Get-ChildItem), warning at a maximum in GB
+function StorageMonitoringEditor({ rows, onChange, error }) {
+  const rowInput = inputClass(false).replace('w-full ', '')
+
+  function update(idx, key, value) {
+    onChange(rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)))
+  }
+
+  return (
+    <Field label="Storage monitoring" error={error}>
+      <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
+        Measures the storage used within a path (including subdirectories; symlinks are followed) and shows it in the server details, at most every 5 minutes. With a size set, a warning is shown once usage reaches it; leave it empty to only measure.
+      </p>
+      {rows.length > 0 && (
+        <div className="flex flex-col gap-1.5 mb-2">
+          {rows.map((row, idx) => (
+            <div key={idx} className="flex items-center gap-2">
+              <input
+                className={`${rowInput} flex-1 min-w-0`}
+                value={row.path}
+                onChange={e => update(idx, 'path', e.target.value)}
+                placeholder="/srv/data  or  D:\Backups"
+                aria-label="Path"
+              />
+              <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">warn at ≥</span>
+              <input
+                className={`${rowInput} w-20 shrink-0`}
+                type="number"
+                min="0"
+                step="any"
+                value={row.maxGb}
+                onChange={e => update(idx, 'maxGb', e.target.value)}
+                placeholder="off"
+                aria-label="Maximum in GB"
+              />
+              <span className="text-xs text-gray-500 dark:text-gray-400">GB</span>
+              <button
+                type="button"
+                onClick={() => onChange(rows.filter((_, i) => i !== idx))}
+                title="Remove"
+                className="text-gray-400 hover:text-red-500 text-sm leading-none px-1"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => onChange([...rows, { path: '', maxGb: '' }])}
+        className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+      >
+        + Add path
+      </button>
+    </Field>
+  )
+}
+
 export default function ItemFormModal({ item, token, icon, onReloadIcon, servers = [], onSave, onSaveCopy, onClose }) {
   const isEdit = !!item
   const [form, setForm] = useState(isEdit ? itemToForm(item) : emptyForm())
@@ -319,9 +469,14 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   const [loading, setLoading] = useState(false)
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false)
   const emojiButtonRef = useRef(null)
+  const iconFileRef = useRef(null)
+  const [iconUpload, setIconUpload] = useState({ loading: false, error: null })
   const [iconReload, setIconReload] = useState({ loading: false, message: null })
   const [knownMounts, setKnownMounts] = useState([])
-  const [tab, setTab] = useState('main')
+  const [tabState, setTab] = useState('main')
+  // The Monitoring sheet only exists for SSH servers
+  const visibleTabs = TABS.filter(([t]) => t !== 'monitoring' || form.mgmtType === 'ssh-server')
+  const tab = visibleTabs.some(([t]) => t === tabState) ? tabState : 'mgmt'
 
   // Remember the dialog height while the Main sheet is shown, so the other sheet keeps
   // that height instead of making the dialog jump (it scrolls if it needs more room).
@@ -358,7 +513,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
   // Saved favicon settings → show (and reload) the item's cached icon. Otherwise (new item,
   // switched from emoji, changed URL) load a preview for the current form values.
-  const iconMatchesSaved = isEdit && !item.iconEmoji
+  const iconMatchesSaved = isEdit && !item.iconEmoji && !item.iconImageId
     && form.url.trim() === (item.url || '') && form.healthCheck.trim() === (item.healthCheck || '')
   const previewKey = form.iconType === 'favicon' && !iconMatchesSaved && form.url.trim()
     ? JSON.stringify([form.url.trim(), form.healthCheck.trim()])
@@ -414,6 +569,23 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
     }
   }
 
+  // The saved uploaded icon comes from the icons map (not part of the item list)
+  const savedImage = isEdit && item.iconImageId ? icon || null : null
+  const uploadedImage = form.iconImage || savedImage
+
+  async function handleIconFile(e) {
+    const file = e.target.files?.[0]
+    e.target.value = '' // allow choosing the same file again
+    if (!file) return
+    setIconUpload({ loading: true, error: null })
+    try {
+      set('iconImage', await imageFileToDataUri(file))
+      setIconUpload({ loading: false, error: null })
+    } catch (err) {
+      setIconUpload({ loading: false, error: err.message })
+    }
+  }
+
   const closeEmojiPicker = useCallback(() => setEmojiPickerOpen(false), [])
 
   // Set errors and switch to the tab that shows them, so they are not hidden
@@ -425,13 +597,13 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
   async function handleSubmit(e) {
     e.preventDefault()
-    const clientErrors = validateForm(form)
+    const clientErrors = validateForm(form, savedImage)
     if (clientErrors) { showErrors(clientErrors, setErrors); return }
 
     setLoading(true)
     setServerErrors({})
     try {
-      await onSave(formToBody(form, isEdit))
+      await onSave(formToBody(form, isEdit, savedImage))
       onClose()
     } catch (err) {
       if (err.fields) {
@@ -445,13 +617,13 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   }
 
   async function handleSaveAsCopy() {
-    const clientErrors = validateForm(form)
+    const clientErrors = validateForm(form, savedImage)
     if (clientErrors) { showErrors(clientErrors, setErrors); return }
 
     setLoading(true)
     setServerErrors({})
     try {
-      const body = formToBody(form, true) // omit id — backend generates one
+      const body = formToBody(form, true, savedImage) // omit id — backend generates one
       delete body.id
       if (form.name.trim() === item.name) {
         body.name = `${body.name} (copy)`
@@ -478,7 +650,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
   const allErrors = { ...serverErrors, ...errors }
   const tabHasErrors = (t) => Object.keys(allErrors).some(k =>
-    allErrors[k] && k !== '_general' && (t === 'mgmt') === isMgmtErrorKey(k))
+    allErrors[k] && k !== '_general' && tabOfErrorKey(k) === t)
 
   const err = (key) => errors[key] || serverErrors[key] || serverErrors[`management.${key.replace('mgmt', '').toLowerCase()}`]
 
@@ -497,7 +669,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
         {/* Sheet tabs */}
         <div className="flex gap-1 px-4 border-b border-gray-200 dark:border-gray-700" role="tablist">
-          {TABS.map(([value, label]) => (
+          {visibleTabs.map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -598,9 +770,9 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
           </Field>
 
           {/* Icon */}
-          <Field label="Icon" error={err('iconEmoji') || serverErrors.icon_emoji}>
+          <Field label="Icon" error={err('iconEmoji') || serverErrors.icon_emoji || err('iconImage') || serverErrors.icon_image}>
             <div className="flex items-center gap-4 mb-2">
-              {[['favicon', 'Favicon'], ['emoji', 'Emoji']].map(([value, label]) => (
+              {[['favicon', 'Favicon'], ['emoji', 'Emoji'], ['upload', 'Upload']].map(([value, label]) => (
                 <label key={value} className="flex items-center gap-1.5 text-xs cursor-pointer text-gray-700 dark:text-gray-300">
                   <input
                     type="radio"
@@ -611,6 +783,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       set('iconType', value)
                       // Nothing picked yet: open the picker right away so the user can choose one.
                       if (value === 'emoji' && !form.iconEmoji) setEmojiPickerOpen(true)
+                      if (value === 'upload' && !uploadedImage) iconFileRef.current?.click()
                     }}
                   />
                   {label}
@@ -651,14 +824,45 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   <span className="text-gray-400 text-[10px]">▾</span>
                 </button>
               )}
+              {form.iconType === 'upload' && (
+                <div className="flex items-center gap-2">
+                  {uploadedImage
+                    ? <img src={uploadedImage} alt="Uploaded icon" className={`w-6 h-6 rounded-sm object-contain ${form.iconInvertDark ? 'dark:invert' : ''}`} />
+                    : <span className="text-xs text-gray-400 dark:text-gray-500">{iconUpload.loading || (isEdit && item.iconImageId && !savedImage) ? 'Loading…' : 'No image'}</span>}
+                  <button
+                    type="button"
+                    onClick={() => iconFileRef.current?.click()}
+                    disabled={iconUpload.loading}
+                    title="Upload an image file as icon"
+                    className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
+                  >
+                    {uploadedImage ? 'Change image…' : 'Choose image…'}
+                  </button>
+                </div>
+              )}
+              <input
+                ref={iconFileRef}
+                type="file"
+                accept={ICON_UPLOAD_ACCEPT}
+                onChange={handleIconFile}
+                className="hidden"
+                aria-label="Icon image file"
+              />
             </div>
-            {form.iconType === 'favicon' ? (
+            {form.iconType !== 'emoji' ? (
               <div className="flex flex-col gap-2">
-                <p className="text-xs text-gray-400 dark:text-gray-500">
-                  Uses the app icon or favicon of the URL, if available.
-                  {!iconMatchesSaved && !previewKey && ' Enter a URL to load its icon.'}
-                </p>
-                {iconMessage && <p className="text-xs text-amber-600 dark:text-amber-400">{iconMessage}</p>}
+                {form.iconType === 'favicon' ? (<>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                    Uses the app icon or favicon of the URL, if available.
+                    {!iconMatchesSaved && !previewKey && ' Enter a URL to load its icon.'}
+                  </p>
+                  {iconMessage && <p className="text-xs text-amber-600 dark:text-amber-400">{iconMessage}</p>}
+                </>) : (<>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                    PNG, JPEG, GIF, WebP, SVG or ICO. Large images are scaled down to {ICON_MAX_PX} px.
+                  </p>
+                  {iconUpload.error && <p className="text-xs text-red-600">{iconUpload.error}</p>}
+                </>)}
                 <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -788,54 +992,6 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       />
                       Allow server reboot
                     </label>
-
-                    <div className="border-t border-gray-200 dark:border-gray-700 pt-3 flex flex-col gap-3">
-                      <p className="text-xs font-medium text-gray-700 dark:text-gray-300">Monitoring</p>
-                      <div className="grid grid-cols-3 gap-3">
-                        <Field label="Check every (s)" error={errors.mgmtCheckInterval || serverErrors['management.check_interval']}>
-                          <input
-                            className={inputClass(errors.mgmtCheckInterval || serverErrors['management.check_interval'])}
-                            type="number"
-                            min="10"
-                            value={form.mgmtCheckInterval}
-                            onChange={e => set('mgmtCheckInterval', e.target.value)}
-                            placeholder="60"
-                          />
-                        </Field>
-                        <Field label="CPU warning ≥ %" error={errors.mgmtCpuWarning || serverErrors['management.cpu_warning']}>
-                          <input
-                            className={inputClass(errors.mgmtCpuWarning || serverErrors['management.cpu_warning'])}
-                            type="number"
-                            min="1"
-                            max="100"
-                            value={form.mgmtCpuWarning}
-                            onChange={e => set('mgmtCpuWarning', e.target.value)}
-                            placeholder="off"
-                          />
-                        </Field>
-                        <Field label="Memory warning ≥ %" error={errors.mgmtMemoryWarning || serverErrors['management.memory_warning']}>
-                          <input
-                            className={inputClass(errors.mgmtMemoryWarning || serverErrors['management.memory_warning'])}
-                            type="number"
-                            min="1"
-                            max="100"
-                            value={form.mgmtMemoryWarning}
-                            onChange={e => set('mgmtMemoryWarning', e.target.value)}
-                            placeholder="off"
-                          />
-                        </Field>
-                      </div>
-                      <p className="text-xs text-gray-400 dark:text-gray-500 -mt-1">
-                        Leave a warning empty to disable it. The server is only checked in the background when at least one warning is set.
-                      </p>
-
-                    <StorageWarningsEditor
-                      rows={form.mgmtStorageWarnings}
-                      onChange={rows => set('mgmtStorageWarnings', rows)}
-                      knownMounts={knownMounts}
-                      error={errors.mgmtStorageWarnings || serverErrors['management.storage_warnings']}
-                    />
-                    </div>
                   </>
                 )}
 
@@ -869,6 +1025,62 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                 )}
               </>
             )}
+          </div>
+          )}
+
+          {/* Monitoring sheet (SSH servers only) */}
+          {tab === 'monitoring' && (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Check every (s)" error={errors.mgmtCheckInterval || serverErrors['management.check_interval']}>
+                <input
+                  className={inputClass(errors.mgmtCheckInterval || serverErrors['management.check_interval'])}
+                  type="number"
+                  min="10"
+                  value={form.mgmtCheckInterval}
+                  onChange={e => set('mgmtCheckInterval', e.target.value)}
+                  placeholder="60"
+                />
+              </Field>
+              <Field label="CPU warning ≥ %" error={errors.mgmtCpuWarning || serverErrors['management.cpu_warning']}>
+                <input
+                  className={inputClass(errors.mgmtCpuWarning || serverErrors['management.cpu_warning'])}
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={form.mgmtCpuWarning}
+                  onChange={e => set('mgmtCpuWarning', e.target.value)}
+                  placeholder="off"
+                />
+              </Field>
+              <Field label="Memory warning ≥ %" error={errors.mgmtMemoryWarning || serverErrors['management.memory_warning']}>
+                <input
+                  className={inputClass(errors.mgmtMemoryWarning || serverErrors['management.memory_warning'])}
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={form.mgmtMemoryWarning}
+                  onChange={e => set('mgmtMemoryWarning', e.target.value)}
+                  placeholder="off"
+                />
+              </Field>
+            </div>
+            <p className="text-xs text-gray-400 dark:text-gray-500 -mt-1">
+              Leave a warning empty to disable it. The server is only checked in the background when at least one warning is set.
+            </p>
+
+            <StorageWarningsEditor
+              rows={form.mgmtStorageWarnings}
+              onChange={rows => set('mgmtStorageWarnings', rows)}
+              knownMounts={knownMounts}
+              error={errors.mgmtStorageWarnings || serverErrors['management.storage_warnings']}
+            />
+
+            <StorageMonitoringEditor
+              rows={form.mgmtStorageMonitoring}
+              onChange={rows => set('mgmtStorageMonitoring', rows)}
+              error={errors.mgmtStorageMonitoring || serverErrors['management.storage_monitoring']}
+            />
           </div>
           )}
         </form>

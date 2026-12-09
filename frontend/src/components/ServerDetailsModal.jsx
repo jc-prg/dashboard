@@ -14,6 +14,113 @@ function Row({ label, value, warn, title }) {
   )
 }
 
+function formatGb(bytes) {
+  const gb = bytes / 1024 ** 3
+  return `${gb < 10 ? gb.toFixed(2) : gb.toFixed(1)} GB`
+}
+
+// Size with a fitting unit for the per-entry breakdown (entries are often far below 1 GB)
+function formatSize(bytes) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
+  return `${unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(value >= 10 ? 1 : 2)} ${units[unit]}`
+}
+
+// Hover / focus popup listing the subdirectories directly inside a monitored path (largest
+// first) and the total of the files directly inside it
+function PathBreakdown({ entry }) {
+  const rows = entry.children ?? []
+  return (
+    <div
+      role="tooltip"
+      className="hidden group-hover:block group-focus-within:block absolute right-0 top-full mt-1 z-20 w-72 max-h-72 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-xl p-2 text-left"
+    >
+      <p className="text-[11px] text-gray-400 dark:text-gray-500 px-1 pb-1 mb-1 border-b border-gray-100 dark:border-gray-700 truncate" title={entry.path}>
+        Inside {entry.path}
+      </p>
+      {rows.length === 0 && !entry.filesBytes ? (
+        <p className="text-xs text-gray-400 dark:text-gray-500 px-1 py-0.5">Empty</p>
+      ) : (
+        <table className="w-full text-xs">
+          <tbody>
+            {rows.map(({ name, usedBytes }) => (
+              <tr key={name}>
+                <td className="px-1 py-0.5 font-mono text-gray-600 dark:text-gray-300 truncate max-w-[11rem]" title={name}>{name}/</td>
+                <td className="px-1 py-0.5 text-right whitespace-nowrap text-gray-900 dark:text-white font-normal">{formatSize(usedBytes)}</td>
+              </tr>
+            ))}
+            {entry.others && (
+              <tr>
+                <td className="px-1 py-0.5 text-gray-400 dark:text-gray-500 italic">{entry.others.count} more folders</td>
+                <td className="px-1 py-0.5 text-right whitespace-nowrap text-gray-400 dark:text-gray-500 font-normal">{formatSize(entry.others.usedBytes)}</td>
+              </tr>
+            )}
+            {entry.filesBytes > 0 && (
+              <tr className="border-t border-gray-100 dark:border-gray-700">
+                <td className="px-1 pt-1 pb-0.5 text-gray-500 dark:text-gray-400 italic">Files in this folder</td>
+                <td className="px-1 pt-1 pb-0.5 text-right whitespace-nowrap text-gray-900 dark:text-white font-normal">{formatSize(entry.filesBytes)}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+// Storage used within each monitored path, with a bar towards its limit (if one is set)
+function StorageMonitoringList({ monitored, usage, fetchedAt, warnings }) {
+  if (monitored.length === 0) return null
+  return (
+    <div className="mt-3">
+      <div className="flex items-baseline justify-between pb-1 border-b border-gray-200 dark:border-gray-700">
+        <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Storage monitoring</span>
+        {fetchedAt && (
+          <span className="text-[11px] text-gray-400 dark:text-gray-500" title="Paths are measured at most every 5 minutes">
+            measured {new Date(fetchedAt).toLocaleTimeString()}
+          </span>
+        )}
+      </div>
+      {monitored.map(({ path, maxGb }) => {
+        const entry = usage.find(u => u.path === path)
+        const warning = warnings.find(w => w.type === 'path' && w.path === path)
+        const pct = entry && maxGb ? Math.min(100, entry.usedBytes / (maxGb * 1024 ** 3) * 100) : null
+        return (
+          <div key={path} className="py-2 border-b border-gray-100 dark:border-gray-700 last:border-0">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-mono text-gray-500 dark:text-gray-400 truncate" title={path}>{path}</span>
+              <span
+                // Focusable so the breakdown also opens on tap (touch devices have no hover)
+                tabIndex={entry ? 0 : undefined}
+                className={`group relative text-xs font-medium whitespace-nowrap inline-flex items-center gap-1 outline-none ${entry ? 'cursor-help' : ''} ${warning ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'}`}
+              >
+                {warning && <WarningBadge warnings={[warning]} size={12} />}
+                {entry
+                  ? <>
+                      <span className="underline decoration-dotted decoration-gray-400 underline-offset-2">{formatGb(entry.usedBytes)}</span>
+                      {maxGb != null && <span className="font-normal text-gray-400 dark:text-gray-500">&nbsp;/ {maxGb} GB</span>}
+                      <PathBreakdown entry={entry} />
+                    </>
+                  : <span className="font-normal text-gray-400 dark:text-gray-500">{fetchedAt ? 'not found' : 'not measured yet'}</span>}
+              </span>
+            </div>
+            {pct != null && (
+              <div className="mt-1 h-1 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${warning ? 'bg-amber-500' : 'bg-blue-500'}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function ServerDetailsModal({ item, token, onClose }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -111,6 +218,12 @@ export default function ServerDetailsModal({ item, token, onClose }) {
                 warn={!!warningOf('memory')}
               />
               <Row label="Started" value={data.startedAt} />
+              <StorageMonitoringList
+                monitored={mgmt?.storageMonitoring ?? []}
+                usage={data.pathUsage ?? []}
+                fetchedAt={data.pathUsageFetchedAt}
+                warnings={data.warnings ?? []}
+              />
             </div>
           )}
         </div>

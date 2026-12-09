@@ -263,9 +263,10 @@ function refreshIcon(item, timeoutMs) {
   return inflight[item.id]
 }
 
-// Returns a data URI for the item's app icon / favicon, or null.
+// Returns a data URI for the item's uploaded icon, app icon / favicon, or null.
 // A stored icon is returned immediately while a refresh runs in the background.
 async function getIcon(item, timeoutMs) {
+  if (item.icon_image && !item.icon_emoji) return item.icon_image
   if (item.icon_emoji || !item.url || iconSources(item).length === 0) return null
   const cached = iconCache[item.id]
   if (cached && cached.url === item.url && cached.healthCheck === item.health_check && cached.expiresAt > Date.now()) {
@@ -278,7 +279,7 @@ async function getIcon(item, timeoutMs) {
 // Reload the icons of all items once (e.g. on startup), ignoring the in-memory cache.
 // Stored icons stay in place for items whose app is currently unreachable.
 async function refreshAllIcons(items, timeoutMs) {
-  const targets = items.filter(item => !item.icon_emoji && item.url && iconSources(item).length > 0)
+  const targets = items.filter(item => !item.icon_emoji && !item.icon_image && item.url && iconSources(item).length > 0)
   const results = await Promise.all(targets.map(item => refreshIcon(item, timeoutMs).catch(() => null)))
   return { total: targets.length, found: results.filter(Boolean).length }
 }
@@ -287,6 +288,7 @@ async function refreshAllIcons(items, timeoutMs) {
 // → { icon, found }: icon is the fresh one, or the stored one when the app is unreachable;
 // found tells whether an icon could be loaded right now.
 async function reloadIcon(item, timeoutMs) {
+  if (item.icon_image && !item.icon_emoji) return { icon: item.icon_image, found: true }
   if (item.icon_emoji || !item.url || iconSources(item).length === 0) return { icon: null, found: false }
   const icon = await refreshIcon(item, timeoutMs).catch(() => null)
   return { icon, found: !!iconCache[item.id]?.dataUri }
