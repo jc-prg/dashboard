@@ -57,31 +57,82 @@ dem Intranet ohne 2FA“) arbeiten sonst mit der Proxy-IP.
 ## 3. Node.js / Express: Modul `seclog.js`
 
 Diese Datei unverändert in die App kopieren, z. B. `src/seclog.js`. Sie hat keine Abhängigkeiten.
+Referenz-Einbau: kanban (`kanban/app/backend/seclog.js`, `seclog-admin.js`, Tests `tests/*/seclog.test.js`).
+
+Was das Modul über `secEvent` hinaus bietet:
+
+| Funktion | Zweck |
+|----------|-------|
+| `secEvent(event, { req, res, … })` | Ein Event schreiben. Mit `res` wird die Antwort als geloggt markiert, sodass `secHttpLogger` sie nicht noch einmal meldet (statt `res.locals.secLogged = true` von Hand) |
+| `secEventOnce(key, windowMs, event, opts)` | Nur das erste Event pro Schlüssel und Zeitfenster, z. B. `` `login-rate:${ip}` `` für die Dauer des Rate-Limit-Fensters. Gedrosselte Requests erzeugen sonst ein Event pro Request |
+| `secQuiet(res)` | Erwartete 401/403 ohne Event (abgelaufene Session, „2FA-Code nötig“), siehe §11 |
+| `secHttpLogger()` | Auffangnetz für alle übrigen 401/403/429 |
+| `seclogStatus()` | Startprüfung: `{ enabled, file, ok, error }`. Nach `app.listen()` einmal ausgeben (§5) |
+
+Das Modul ist **standardmäßig eingeschaltet** (`SECLOG_APP=off` schaltet es ab). In Testläufen
+(`VITEST`, `NODE_ENV=test`) schreibt es nur, wenn `SECLOG_APP` oder `SECLOG_FILE` gesetzt ist.
+Schreibfehler werden höchstens einmal pro Minute gemeldet und erneut versucht, nicht bei jedem Event.
 
 Im Container ist der Pfad `/var/log/seclog/<app>.jsonl`. Auf dem Host liegt die Datei unter
 `/var/log/seclog/apps/<app>/`, weil jede App nur ihr eigenes Verzeichnis gemountet bekommt (§5).
 
 ```js
 'use strict'
-// SecEvent v1 writer - see security-logging/02-event-schema.md
-const fs = require('fs')
-const os = require('os')
+// SecEvent v1 writer - see security-logging/02-event-schema.md and 07-anleitung-apps-anbinden.md.
+// On by default; SECLOG_APP=off disables it, test runs (VITEST / NODE_ENV=test) write nothing
+// unless SECLOG_APP / SECLOG_FILE is set.
+// Never throws and never blocks a request; write failures are reported once per minute.
+const fs   = require('fs')
+const os   = require('os')
 const path = require('path')
 
-const APP = process.env.SECLOG_APP || 'unknown'
-const FILE = process.env.SECLOG_FILE || `/var/log/seclog/${APP}.jsonl`
-const HOST = process.env.SECLOG_HOST || os.hostname()
-const LEVELS = ['info', 'low', 'medium', 'high', 'critical']
-const FORBIDDEN = /pass(word)?|token|secret|cookie|authorization|code|otp|session/i
+const LEVELS    = ['info', 'low', 'medium', 'high', 'critical']
+const FORBIDDEN = /pass(word)?|token|secret|cookie|authorization|code|otp|session|key/i
 
+let APP, FILE, HOST, ENABLED
 let stream = null
+let _failedAt = 0   // last write failure (ms) — retried / reported at most once a minute
+const RETRY_MS = 60 * 1000
+
+function _configure(env = process.env) {
+  if (stream) { try { stream.end() } catch {} }
+  stream  = null
+  _failedAt = 0
+  const off  = /^(off|0|false|no|none)$/i.test(String(env.SECLOG_APP || '').trim())
+  const test = !!(env.VITEST || env.NODE_ENV === 'test')
+  ENABLED = !off && (!test || !!(env.SECLOG_APP || env.SECLOG_FILE))
+  APP     = (!off && env.SECLOG_APP) || 'unknown'
+  FILE    = env.SECLOG_FILE || `/var/log/seclog/${APP}.jsonl`
+  HOST    = env.SECLOG_HOST || os.hostname()
+  _once.clear()
+}
+
+function _fail(err) {
+  const now = Date.now()
+  if (now - _failedAt >= RETRY_MS) console.error(`[seclog] cannot write ${FILE}: ${err.message}`)
+  _failedAt = now
+}
+
 function out() {
   if (!stream) {
     fs.mkdirSync(path.dirname(FILE), { recursive: true })
-    stream = fs.createWriteStream(FILE, { flags: 'a' })
-    stream.on('error', (e) => { console.error('[seclog] write failed:', e.message); stream = null })
+    fs.accessSync(path.dirname(FILE), fs.constants.W_OK)
+    const s = fs.createWriteStream(FILE, { flags: 'a' })
+    s.on('error', (e) => { _fail(e); if (stream === s) stream = null })
+    stream = s
   }
   return stream
+}
+
+/** Startup check: { enabled, file, ok, error? } - print it once after app.listen(). */
+function seclogStatus() {
+  if (!ENABLED) return { enabled: false, file: FILE, ok: true }
+  try {
+    fs.mkdirSync(path.dirname(FILE), { recursive: true })
+    fs.accessSync(path.dirname(FILE), fs.constants.W_OK)
+    if (fs.existsSync(FILE)) fs.accessSync(FILE, fs.constants.W_OK)
+    return { enabled: true, file: FILE, ok: true }
+  } catch (err) { return { enabled: true, file: FILE, ok: false, error: err.message } }
 }
 
 const cut = (v, n) => (typeof v === 'string' && v.length > n ? v.slice(0, n) : v)
@@ -93,63 +144,90 @@ function clean(data) {
   return o
 }
 
-/** Extract request context (real ip requires app.set('trust proxy', N)). */
+/** Request context (the real client IP needs app.set('trust proxy', N) — TRUST_PROXY). */
 function fromReq(req) {
   if (!req) return {}
   return {
-    src_ip: req.ip,
-    vhost: req.hostname,
-    method: req.method,
-    path: cut((req.originalUrl || req.url || '').split('?')[0], 512),
-    ua: cut(req.get?.('user-agent'), 256),
-    request_id: req.get?.('x-request-id'),
+    src_ip:     req.ip,
+    vhost:      req.hostname,
+    method:     req.method,
+    path:       cut((req.originalUrl || req.url || '').split('?')[0], 512),
+    ua:         cut(req.get?.('user-agent'), 256),
+    request_id: cut(req.get?.('x-request-id'), 128),
   }
 }
 
-/**
- * Write one security event.
- * @param {string} event    e.g. 'auth.failed' (see event catalog)
- * @param {object} opts     { req, severity, user, status, msg, tags, data }
- */
-function secEvent(event, { req, severity = 'info', user, status, msg, tags, data } = {}) {
-  const e = {
+/** The event as written (pure apart from the clock) — undefined fields are dropped by JSON.stringify. */
+function buildEvent(event, { req, severity = 'info', user, status, msg, tags, data } = {}) {
+  return {
     v: 1, ts: new Date().toISOString(), source: 'app', host: HOST, app: APP, event,
     severity: LEVELS.includes(severity) ? severity : 'info',
     ...fromReq(req),
     user: cut(user, 128), status, msg: cut(msg, 512), tags, data: clean(data),
   }
-  try { out().write(JSON.stringify(e) + '\n') } catch (err) { console.error('[seclog]', err.message) }
 }
 
-/** Middleware: log 401/403/429 responses that were not logged explicitly. */
+/**
+ * Write one security event.
+ * @param {string} event  e.g. 'auth.failed' (event catalog in 02-event-schema.md)
+ * @param {object} opts   { req, res?, severity, user, status, msg, tags, data } — `res` marks the
+ *                        response as logged, so secHttpLogger does not log it a second time
+ */
+function secEvent(event, opts = {}) {
+  if (opts.res?.locals) opts.res.locals.secLogged = true
+  if (!ENABLED) return
+  if (!stream && _failedAt && Date.now() - _failedAt < RETRY_MS) return   // still failing — retry later
+  try { out().write(JSON.stringify(buildEvent(event, opts)) + '\n') }
+  catch (err) { _fail(err) }
+}
+
+// secEventOnce: log only the first event per key within windowMs (throttled 429s would
+// otherwise produce one event per request). The response is marked as logged either way.
+const _once = new Map()   // key → until (ms)
+function secEventOnce(key, windowMs, event, opts = {}) {
+  if (opts.res?.locals) opts.res.locals.secLogged = true
+  const now = Date.now()
+  if ((_once.get(key) || 0) > now) return
+  if (_once.size > 5000) for (const [k, until] of _once) if (until <= now) _once.delete(k)
+  _once.set(key, now + windowMs)
+  secEvent(event, opts)
+}
+
+/** Mark a 401/403/429 response as expected (no event) — e.g. an expired session's poll. */
+function secQuiet(res) { if (res?.locals) res.locals.secLogged = true }
+
+/** Middleware: log 401/403/429 responses that were not logged (or silenced) explicitly. */
 function secHttpLogger() {
   const MAP = { 401: ['auth.failed', 'low'], 403: ['authz.denied', 'medium'], 429: ['http.ratelimited', 'low'] }
   return (req, res, next) => {
     res.on('finish', () => {
       const m = MAP[res.statusCode]
-      if (m && !res.locals.secLogged) secEvent(m[0], { req, severity: m[1], status: res.statusCode, user: req.user?.name })
+      if (m && !res.locals.secLogged) secEvent(m[0], { req, severity: m[1], status: res.statusCode })
     })
     next()
   }
 }
 
-module.exports = { secEvent, secHttpLogger }
+_configure()
+
+module.exports = { secEvent, secEventOnce, secQuiet, secHttpLogger, seclogStatus, buildEvent, _configure }
 ```
 
-### Einbau (Beispiel todo-App)
+### Einbau (Beispiel)
 
 ```js
-const { secEvent, secHttpLogger } = require('./seclog')
+const { secEvent, secEventOnce, secQuiet, secHttpLogger, seclogStatus } = require('./seclog')
 
-app.set('trust proxy', 1)
-app.use(secHttpLogger())            // early, before routes - catches all 401/403/429
+const hops = Number(process.env.TRUST_PROXY)             // hop count, never `true`
+if (Number.isInteger(hops) && hops > 0) app.set('trust proxy', hops)
+app.use(secHttpLogger())            // early, before routes - catches remaining 401/403/429
 
-// express-rate-limit: report when limit is reached
+// express-rate-limit: report once per IP and window, not per blocked request
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: 10,
   handler: (req, res, next, opts) => {
-    secEvent('auth.locked', { req, severity: 'medium', status: 429, msg: 'login rate limit reached' })
-    res.locals.secLogged = true
+    secEventOnce(`login-rate:${req.ip}`, opts.windowMs, 'auth.locked',
+      { req, res, severity: 'medium', status: 429, msg: 'login rate limit reached' })
     res.status(opts.statusCode).json({ error: 'Too many requests' })
   },
 })
@@ -158,16 +236,30 @@ app.post('/api/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body
   const user = await verify(username, password)
   if (!user) {
-    secEvent('auth.failed', { req, severity: 'low', user: username, status: 401, msg: 'invalid credentials' })
-    res.locals.secLogged = true     // avoid duplicate from secHttpLogger
+    secEvent('auth.failed', { req, res, severity: 'low', user: username, status: 401, msg: 'invalid credentials' })
     return res.status(401).json({ error: 'Unauthorized' })
   }
   secEvent('auth.success', { req, user: user.name })
   ...
 })
 
-// admin actions
-secEvent('admin.change', { req, severity: 'medium', user: req.user.name, msg: `board deleted: ${id}` })
+// auth middleware: only presented-but-wrong credentials are a failed login
+function authenticate(req, res, next) {
+  if (validSession(req)) return next()
+  const key = req.get('x-api-key') || req.get('authorization')
+  if (key && validApiKey(key)) return next()
+  if (key) secEvent('auth.failed', { req, res, severity: 'low', status: 401, msg: 'invalid api key' })
+  else     secQuiet(res)            // no / expired session: the app's own polling, not an attack
+  res.status(401).json({ error: 'Unauthorized' })
+}
+
+// admin actions: fixed msg, names in data, only after success
+secEvent('admin.change', { req, severity: 'medium', user: req.user.name, msg: 'board deleted', data: { board: id } })
+
+app.listen(PORT, () => {
+  const sl = seclogStatus()
+  console.log(sl.ok ? `Security log: ${sl.file}` : `Security log: cannot write ${sl.file} - ${sl.error}`)
+})
 ```
 
 Für Basic-Auth-Apps wie das Dashboard (`express-basic-auth`) ruft der `unauthorizedResponse`-Callback
@@ -240,6 +332,13 @@ install -d -o root -g seclog -m 2775 /var/log/seclog/apps/todo
   App schreiben.
 - **Rechte:** Das Verzeichnis gehört `root:seclog` mit Modus `2775` (setgid), damit neue Dateien die
   Gruppe erben. Die App läuft mit Gruppe `seclog` (`group_add: ["1500"]`).
+- **Verzeichnis vorher anlegen:** Fehlt das Host-Verzeichnis, legt Docker es beim Start als
+  `root:root 755` an. Die App (meist uid 1000) kann dann nicht schreiben, und es fällt niemandem auf.
+  Deshalb immer zuerst `install -d …` (oben) ausführen und nach dem Start die Zeile
+  `Security log: <datei>` bzw. die Fehlermeldung von `seclogStatus()` im Container-Log prüfen.
+  Nachträglich reparieren ohne sudo:
+  `docker compose run --rm --no-deps --user root --entrypoint sh <service> -c 'chown 1000:1500 /var/log/seclog && chmod 2775 /var/log/seclog'`.
+- **`SECLOG_HOST` setzen** (z. B. `srv41`): Sonst steht im Feld `host` der zufällige Container-Hostname.
 - **Rotation:** Die vorhandene Logrotate-Regel `/var/log/seclog/apps/*/*.jsonl` mit `copytruncate` gilt
   automatisch. Die App muss nichts tun, weil sie im Append-Modus schreibt.
 - **Nicht auf demselben Host?** Dann `POST /ingest` mit App-Token (siehe [04](04-collector-und-regeln.md)).
@@ -319,6 +418,9 @@ aufnehmen ([03](03-quellen-proxy-host.md) §4.1). Der Filter sperrt bewusst nur 
 | 5 | `fail2ban-client status nginx-sec-auth` | Mobilfunk-IP gesperrt (nur wenn der Login-Pfad im Filter steht) |
 | 6 | Entsperren: `fail2ban-client set nginx-sec-auth unbanip <ip>`, Alert quittieren | Alert `acked` |
 | 7 | `curl -H 'X-Forwarded-For: 1.2.3.4' …` | `src_ip` ≠ 1.2.3.4 |
+| 8 | Container-Log nach dem Start | `Security log: /var/log/seclog/<app>.jsonl`, keine `cannot write`-Meldung |
+| 9 | Angemeldet bleiben, bis die Session abläuft, Seite offen lassen | **Kein** `auth.failed` durch Polling der App |
+| 10 | Falscher API-Key (`curl -H 'X-Api-Key: falsch' …`) | Genau ein `auth.failed`, der Key steht nicht in der Zeile |
 
 ## 10. Do's & Don'ts
 
@@ -341,3 +443,53 @@ aufnehmen ([03](03-quellen-proxy-host.md) §4.1). Der Filter sperrt bewusst nur 
 Events 90 Tage, Rohlogs 14 Tage. Zugriff nur über das Dashboard mit 2FA. Mails enthalten nur eine
 Zusammenfassung ohne IPs und Benutzernamen. Nutzen auch andere Personen die
 Dienste (z. B. Familie in Nextcloud), sollten sie wissen, dass Anmeldungen protokolliert werden.
+
+## 11. Erfahrungen aus der Anbindung (kanban, 2026-12)
+
+Diese Punkte sind beim ersten Einbau aufgefallen und gelten für jede App mit Login:
+
+1. **Nicht opt-in machen.** Eine erste Version schrieb nur mit gesetztem `SECLOG_APP`. In der
+   Produktion fehlte die Variable, und Fehllogins wurden still nicht protokolliert. Das Modul ist
+   deshalb standardmäßig an. Abgeschaltet wird es ausdrücklich (`SECLOG_APP=off`), in Tests automatisch.
+2. **Fehler beim Schreiben müssen sichtbar sein, aber nicht laut.** Die Startzeile aus
+   `seclogStatus()` zeigt sofort, ob geschrieben werden kann. Laufende Fehler werden einmal pro Minute
+   gemeldet, nicht bei jedem Event.
+3. **Nicht jede 401 ist ein Fehllogin.** Ein `secHttpLogger`, der jede 401 als `auth.failed` meldet,
+   erzeugt bei Apps mit Polling (z. B. Änderungsabfrage alle 5 s) nach Ablauf der Session eine Serie
+   von Events. Die Regel `auth-bruteforce-ip` hält das für einen Angriff. Deshalb gilt:
+   - `auth.failed` nur, wenn Zugangsdaten **vorgelegt** wurden und falsch sind (Passwort, API-Key,
+     Bearer-Token).
+   - Keine oder abgelaufene Session → `secQuiet(res)`. Der Proxy sieht die 401 trotzdem als
+     `http.unauthorized`.
+4. **2FA-Zwischenschritte sind kein `authz.denied`.** Ein 403 „2FA erforderlich“ gehört zum normalen
+   Login-Ablauf → `secQuiet(res)`. Ein falscher Code ist `auth.2fa_failed`, ein erfolgreicher
+   2. Faktor `auth.success` mit `tags: ['2fa']`.
+5. **Drosselung einmal melden.** Für jeden eigenen Limiter (Login, 2FA, unautorisierte Requests,
+   Schreib- und Upload-Limits) gilt: `secEventOnce` mit Schlüssel `<limiter>:<ip>` und der Restdauer
+   des Fensters. Beim Login gibt es `auth.failed` pro Versuch, ein `auth.locked` beim Übergang in die
+   Sperre und höchstens ein weiteres `auth.locked` für Versuche während der Sperre.
+6. **Admin-Aktionen erst nach Erfolg loggen.** Bei vielen Routen lohnt eine Tabelle
+   (Methode + Pfad-Regex → feste `msg`, Severity, `data`) in einer Middleware, die auf
+   `res.on('finish')` mit Status < 400 schreibt (kanban: `seclog-admin.js`). Eine neue Route ist dann
+   eine Zeile, und abgelehnte Requests erscheinen nicht als Änderung. Die Regex ans Pfadende binden
+   (`/api/…$`), dann stört ein `BASE_PATH`-Präfix nicht. `msg` ist ein fester Text, Namen (Board,
+   Konto) stehen in `data`.
+7. **Severity mit Augenmaß.** Häufige automatisierte Aktionen (Import aus n8n alle paar Minuten)
+   als `info`, sonst füllen sie den Tages-Digest. `medium` bleibt für Exporte (Datenabfluss),
+   Löschungen und Änderungen an gespeicherten Zugangsdaten (Mail-, WebDAV-, Webhook-Konfiguration).
+8. **Apps ohne Benutzernamen** (ein App-Passwort): `user: 'app'` bzw. `'api-key'` setzen, damit
+   Regeln wie `login-after-failures` trotzdem gruppieren können.
+9. **`FORBIDDEN` um `key` erweitert:** `apiKey`, `x-api-key` u. ä. werden aus `data` entfernt.
+10. **`input.rejected` gezielt einsetzen:** Bei Pfad-Traversal in Download-Routen ist der Pfad mit dem
+    Angriffsmuster der Beleg und darf bleiben. In `data` steht nur der Feldname (`{ field: 'filename' }`),
+    bei gesperrten Upload-Typen zusätzlich die Endung. Größenlimits und fehlende Dateien sind keine
+    Sicherheitsereignisse.
+11. **`trust proxy` als Hop-Zahl per Umgebung** (`TRUST_PROXY=1|2`). Werte wie `true` oder `*`
+    werden ignoriert. Ohne Proxy (lokal) steht die Docker-Gateway-IP in `src_ip`. Das ist dort korrekt,
+    hinter dem Proxy aber ein Konfigurationsfehler.
+12. **Tests:** API-Tests mit eigener `SECLOG_FILE` in einem Temp-Verzeichnis und einer eigenen IP pro
+    Test (`X-Forwarded-For` + `trust proxy 1`), weil die Limiter pro IP zählen. Vor dem Lesen kurz
+    warten, weil der Stream asynchron schreibt und `res.on('finish')` nach der Antwort feuert.
+    Pflichtfälle: falsches Passwort (Passwort nicht in der Zeile), Sperre, falscher API-Key, **kein**
+    Event ohne Zugangsdaten, genau ein Event pro Drosselung, Admin-Aktion nur bei Erfolg,
+    `X-Forwarded-For: 1.2.3.4, <echt>` → `src_ip = <echt>`.

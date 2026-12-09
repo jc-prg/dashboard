@@ -133,6 +133,10 @@ getestet (nftables-Datei lädt idempotent).
       Import), Volume nur `/var/log/seclog/apps/dashboard`
 - [ ] todo: Node-Prozess nur an `127.0.0.1` bzw. das Docker-Netz binden (Rest-Empfehlung zu F-08)
 - [ ] Regel `source-silent` für todo und dashboard ergänzen, falls sinnvoll
+- [x] kanban: `seclog.js` + `seclog-admin.js` eingebaut (v1.25.1, 2026-12-09) — Login, 2FA, API-Key,
+      Limiter, Admin-Aktionen, `input.rejected`; Erfahrungen in [07](07-anleitung-apps-anbinden.md) §11
+- [ ] kanban: auf dem Server `/var/log/seclog/apps/kanban` anlegen, `.env` (`SECLOG_DIR`, `SECLOG_HOST`,
+      `TRUST_PROXY`), Test-Prozedur §9; Login-Pfad `/api/auth` in `nginx-sec-auth` und `source-silent` prüfen
 - [ ] Test-Prozedur aus [07](07-anleitung-apps-anbinden.md) §9 für beide Apps durchspielen
 
 **Akzeptanz**
