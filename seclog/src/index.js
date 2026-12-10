@@ -78,7 +78,7 @@ rulesStore.start()
 // read the logs only once the own WAN ip is known (or the lookup timed out)
 enricher.ready(5000).then(wanIp => {
   const fixed = enricher.rescopeWanIp(db)
-  if (fixed) console.log(`[seclog] ${fixed} event(s) of the own WAN ip ${wanIp} set to router`)
+  if (fixed) console.log(`[seclog] ${fixed} event(s) of the own WAN ip / IPv6 prefix set to router/lan`)
   if (enricher.wanHost && !wanIp) console.error('[seclog] own WAN ip not known yet - it is not marked as router until the next lookup')
   inputs.start()
   for (const s of inputs.sources()) console.log(`  input ${s.path} (${s.normalizer}, ${s.app}): ${s.present ? `present, ${s.lines} lines read` : 'not found (yet)'}`)

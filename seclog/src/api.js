@@ -228,6 +228,8 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
       rules: rulesStore.summary(),
       learning: collector ? collector.newValueState() : [],
       wan_ip_known: !!enricher.wanIp,
+      wan_ip6_known: enricher.wanIps6.length > 0,
+      wan_prefix6: enricher.wanIps6.length ? enricher.wanPrefix6 : null,
       f2b: (({ state, updated_at, age_s, error }) => ({ state, updated_at, age_s, error }))(f2b()),
     })
   })

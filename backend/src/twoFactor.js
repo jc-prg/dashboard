@@ -2,34 +2,47 @@
 
 const crypto = require('crypto')
 const fs = require('fs')
+const net = require('net')
 const path = require('path')
 const { sendMail } = require('./mailer')
 
 // ─── IP / intranet check ─────────────────────────────────────────────────────
 
-function ipToInt(ip) {
-  return ip.split('.').reduce((acc, oct) => (acc << 8) + parseInt(oct, 10), 0) >>> 0
-}
-
-function isInCidr(ip, cidr) {
-  const [range, bits] = cidr.split('/')
-  const mask = bits === '0' ? 0 : (~0 << (32 - parseInt(bits, 10))) >>> 0
-  return (ipToInt(ip) & mask) === (ipToInt(range) & mask)
+// INTRANET_CIDR: comma-separated IPv4 and/or IPv6 ranges (or single addresses), e.g.
+// "192.168.1.0/24, fd00::/8". Invalid entries are ignored (with a warning) - they never widen the range.
+// Only static ranges: a dynamic IPv6 prefix derived from DNS would let whoever controls that record
+// skip 2FA, so it is deliberately not supported here (seclog uses it only for display/rules).
+let cachedCidr = null
+let cachedList = null
+function intranetList() {
+  const raw = (process.env.INTRANET_CIDR || '').trim()
+  if (raw === cachedCidr) return cachedList
+  const list = new net.BlockList()
+  for (const entry of raw.split(',').map(s => s.trim()).filter(Boolean)) {
+    const [addr, bits, extra] = entry.split('/')
+    const family = net.isIPv4(addr) ? 'ipv4' : net.isIPv6(addr) ? 'ipv6' : null
+    const max = family === 'ipv4' ? 32 : 128
+    const prefix = bits === undefined ? max : (/^\d+$/.test(bits) ? Number(bits) : NaN)
+    if (!family || extra !== undefined || !(prefix >= 0 && prefix <= max)) {
+      console.warn(`[2fa] INTRANET_CIDR: invalid entry "${entry}" ignored`)
+      continue
+    }
+    list.addSubnet(addr, prefix, family)
+  }
+  cachedCidr = raw
+  cachedList = list
+  return list
 }
 
 function isIntranet(ip) {
-  if (!ip) return false
+  if (!ip || typeof ip !== 'string') return false
+  const v = ip.replace(/%.*$/, '')
   // Always trust loopback (local dev)
-  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return true
-  // Strip IPv4-mapped IPv6 prefix
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip
-  const cidr = (process.env.INTRANET_CIDR || '').trim()
-  if (!cidr) return false
-  try {
-    return isInCidr(v4, cidr)
-  } catch {
-    return false
-  }
+  if (v === '127.0.0.1' || v === '::1' || v === '::ffff:127.0.0.1') return true
+  const family = net.isIPv4(v) ? 'ipv4' : net.isIPv6(v) ? 'ipv6' : null
+  if (!family) return false
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v)
+  return mapped ? intranetList().check(mapped[1], 'ipv4') : intranetList().check(v, family)
 }
 
 // ─── Pending challenges (in-memory, 10 min TTL) ──────────────────────────────

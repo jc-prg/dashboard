@@ -44,7 +44,10 @@ export default function SourcesPanel({ token }) {
             </div>
           )
         })}
-        <p className="mt-1 text-xs text-gray-400">Own WAN ip {d.wan_ip_known ? 'known (hairpin requests count as LAN)' : 'unknown (set SECLOG_WAN_HOST)'}</p>
+        <p className="mt-1 text-xs text-gray-400">
+          Own WAN IPv4 {d.wan_ip_known ? 'known (hairpin requests count as LAN)' : 'unknown (set SECLOG_WAN_HOST)'}
+          {' · '}own IPv6 prefix {d.wan_ip6_known ? `known (/${d.wan_prefix6} counts as LAN)` : 'unknown (AAAA record of SECLOG_WAN_HOST or IPv6 range in SECLOG_LAN_CIDRS)'}
+        </p>
       </section>
 
       <section>

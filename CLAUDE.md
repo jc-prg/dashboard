@@ -67,7 +67,9 @@ All items are defined in `config/items.yml`, which is volume-mounted into the ba
 Separate container (concept: `concepts/security-logging/`, phases P0–P5 in `08-umsetzung-roadmap.md`,
 deviations in `04-collector-und-regeln.md` "Umsetzung P2"). Pipeline: `inputs/manager.js` + `inputs/fileTail.js`
 (polling, rotation/truncate, cursor stored in the same DB transaction as the events) → `normalizers/*`
-(nginx-json, journal, nextcloud, secevent → SecEvent v1, UTC, `redact.js`) → `enrich.js` (ip_scope, own WAN ip)
+(nginx-json, journal, nextcloud, secevent → SecEvent v1, UTC, `redact.js`) → `enrich.js` (ip_scope
+loopback/router/lan/wan for IPv4 and IPv6 via `net.BlockList`; own WAN ip from A/AAAA of `SECLOG_WAN_HOST`, the
+IPv6 prefix around the AAAA (`SECLOG_WAN_PREFIX6`) is lan; ULA/link-local always lan)
 → `rules/classify.js` → `db.js` (`node:sqlite`, schema migrations via `user_version`) → `rules/detect.js`
 (threshold and sequence in memory, rebuilt by `collector.replay()` on start; new_value with the persistent
 `seen_values` table and a learning period that starts at activation, `settings` key `new_value_start:<rule>`;

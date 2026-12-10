@@ -117,7 +117,7 @@ Settings in `.env`:
 
 | Variable               | Description                                                     |
 |------------------------|-----------------------------------------------------------------|
-| `INTRANET_CIDR`        | IPv4 range that bypasses 2FA, e.g. `192.168.1.0/24`             |
+| `INTRANET_CIDR`        | Range(s) that bypass 2FA, comma separated, IPv4/IPv6 (static), e.g. `192.168.1.0/24,fd00::/8` |
 | `TRUSTED_PROXY_CIDR`   | Reverse proxy allowed to pass on the client IP (see below)      |
 | `TWO_FA_EMAIL`         | Recipient of the verification codes                             |
 | `TWO_FA_VALIDITY_DAYS` | How long a verified device stays trusted (default: 30)          |
@@ -181,9 +181,11 @@ the program name.
 | `SECLOG_DIR`            | `/var/log/seclog` with `host/` and `apps/` (replaces `SECLOG_HOST_LOGS` of phase 1) |
 | `SECLOG_NEXTCLOUD_LOGS` | Home Nextcloud log directory (optional)                                 |
 | `LOGPULL_URL`, `LOGPULL_TOKEN` | Remote Nextcloud: url of `seclog-tail.php` and its token (empty = logpull idle) |
-| `SECLOG_WAN_HOST`       | DynDNS name of the own connection: requests from that ip count as LAN (hairpin) |
+| `SECLOG_WAN_HOST`       | DynDNS name(s) of the own connection: its A/AAAA address counts as router (hairpin), the IPv6 prefix around the AAAA as LAN |
+| `SECLOG_WAN_PREFIX6`    | Length of that own IPv6 prefix (default `64`; `56` = whole delegated prefix) |
+| `SECLOG_LAN_CIDRS`      | Ranges counted as LAN, IPv4 and IPv6 (default: the private IPv4 ranges; ULA/link-local always count) |
 | `SECLOG_GID`            | Group that may read the log directories (default 1500 = `seclog`)       |
-| `SECLOG_ROUTER_IPS`     | Router LAN address(es), shown dark green like the own WAN ip (default `192.168.178.1`) |
+| `SECLOG_ROUTER_IPS`     | Router address(es), IPv4/IPv6, shown dark green like the own WAN ip (default `192.168.178.1`) |
 
 **Mail alerting** uses the same SMTP account as the 2FA mails. A mail is only a pointer: severity, rule,
 summary, count, period and a link to the alert – never ips, user names or paths (those are only in the

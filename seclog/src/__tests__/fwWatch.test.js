@@ -82,7 +82,7 @@ describe('FW-WATCH false alarms', () => {
   })
 
   it('ready() waits for the WAN lookup (bounded), rescopeWanIp fixes the last 7 days only', async () => {
-    const lookup = jest.fn(async () => ({ address: '95.157.12.133' }))
+    const lookup = jest.fn(async () => [{ address: '95.157.12.133', family: 4 }])
     const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com' }, { lookup, log: {} })
     expect(await e.ready(1000)).toBe('95.157.12.133')
     expect(e.enrich({ src_ip: '95.157.12.133' }).ip_scope).toBe('router')
@@ -104,6 +104,96 @@ describe('FW-WATCH false alarms', () => {
 
   it('a public address is still wan', () => {
     expect(ipScope('203.0.113.5', { lanCidrs: PRIVATE, wanIp: null })).toBe('wan')
+  })
+})
+
+describe('IPv6 scopes', () => {
+  const { openDb, insertEvent } = require('../db')
+  const { normalizeIp, isPrivate } = require('../enrich')
+  const HOME = '2a02:2455:1864:5d00:7a56:374b:177:88e'
+  const lookup = async host => host === 'home.example.com'
+    ? [{ address: '95.157.12.133', family: 4 }, { address: HOME, family: 6 }]
+    : [{ address: 'fe80::1', family: 6 }]
+
+  it.each([['::1', 'loopback'], ['fe80::1c2:3ff:fe4:5', 'lan'], ['fd00:1::5', 'lan'], ['fc00::1', 'lan'], ['ff02::fb', 'lan'],
+    ['::ffff:192.168.1.5', 'lan'], ['2001:db8::1', 'wan']])('%s is %s without further config', (ip, scope) => {
+    expect(ipScope(ip, { lanCidrs: PRIVATE })).toBe(scope)
+  })
+
+  it('AAAA of the WAN host: exact address router, its prefix lan, other prefixes wan', async () => {
+    const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com' }, { lookup, log: {} })
+    expect(await e.ready(1000)).toBe('95.157.12.133')
+    expect(e.wanIps6).toEqual([HOME])
+    const scope = ip => e.enrich({ src_ip: ip }).ip_scope
+    expect(scope(HOME.toUpperCase())).toBe('router')
+    expect(scope('2a02:2455:1864:5d00:3b74:5820:4a29:3b87')).toBe('lan')     // privacy address of a LAN client
+    expect(scope('2a02:2455:1864:5d01::1')).toBe('wan')                     // next /64 (default prefix)
+    expect(scope('95.157.12.133')).toBe('router')
+
+    const wide = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com', SECLOG_WAN_PREFIX6: '56' }, { lookup, log: {} })
+    await wide.ready(1000)
+    expect(wide.enrich({ src_ip: '2a02:2455:1864:5d01::1' }).ip_scope).toBe('lan')
+    expect(wide.enrich({ src_ip: '2a02:2455:1864:5e00::1' }).ip_scope).toBe('wan')
+  })
+
+  it('several WAN host names; link-local AAAA records are ignored', async () => {
+    const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com, box.example.net' }, { lookup, log: {} })
+    await e.ready(1000)
+    expect(e.wanIps6).toEqual([HOME])
+  })
+
+  it('a failed lookup forgets the old addresses', async () => {
+    let fail = false
+    const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com' }, { lookup: async h => { if (fail) throw new Error('SERVFAIL'); return lookup(h) }, log: {} })
+    await e.ready(1000)
+    fail = true
+    await e.refreshWanIp()
+    expect([e.wanIp, e.wanIps6, e.wanPrefixes6]).toEqual([null, [], []])
+    expect(e.enrich({ src_ip: HOME }).ip_scope).toBe('wan')
+  })
+
+  it('IPv6 ranges in SECLOG_LAN_CIDRS and IPv6 router ips (any notation)', () => {
+    const e = Enricher.fromEnv({ SECLOG_LAN_CIDRS: '192.168.178.0/24, 2a02:2455:1864:5d00::/56', SECLOG_ROUTER_IPS: '192.168.178.1, 2A02:2455:1864:5D00:0:0:0:1' })
+    const scope = ip => e.enrich({ src_ip: ip }).ip_scope
+    expect(scope('2a02:2455:1864:5dff::9')).toBe('lan')
+    expect(scope('2a02:2455:1864:5d00::1')).toBe('router')
+    expect(scope('2a02:2455:1864:5e00::9')).toBe('wan')
+    expect(() => Enricher.fromEnv({ SECLOG_LAN_CIDRS: '2a02::/129' })).toThrow(/SECLOG_LAN_CIDRS/)
+    expect(() => Enricher.fromEnv({ SECLOG_LAN_CIDRS: '10.0.0.0/8/1' })).toThrow(/SECLOG_LAN_CIDRS/)
+    expect(() => Enricher.fromEnv({ SECLOG_WAN_PREFIX6: '200' })).toThrow(/SECLOG_WAN_PREFIX6/)
+  })
+
+  it('normalizeIp: canonical IPv6, mapped IPv4, brackets and zone ids', () => {
+    expect(normalizeIp('2A02:2455:0000:0:0::1')).toBe('2a02:2455::1')
+    expect(normalizeIp('[2001:db8::1]')).toBe('2001:db8::1')
+    expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1')
+    expect(normalizeIp('::FFFF:10.0.0.1')).toBe('10.0.0.1')
+    expect(normalizeIp('unknown')).toBe('unknown')
+  })
+
+  it('isPrivate knows IPv6 loopback, link-local and ULA', () => {
+    expect(['::1', 'fe80::1', 'fd12::1', '10.1.2.3'].map(isPrivate)).toEqual([true, true, true, true])
+    expect(['2001:db8::1', '8.8.8.8', 'garbage'].map(isPrivate)).toEqual([false, false, false])
+  })
+
+  it('rescopeWanIp moves recent events of the own prefix to lan and of the own address to router', async () => {
+    const e = Enricher.fromEnv({ SECLOG_WAN_HOST: 'home.example.com' }, { lookup, log: {} })
+    await e.ready(1000)
+    const db = openDb(':memory:')
+    const now = Date.parse('2026-12-09T12:00:00Z')
+    const add = (ts, src_ip) => insertEvent(db, { ts, received_at: 'x', event: 'e', severity: 'info', src_ip, ip_scope: 'wan' })
+    add('2026-12-09T08:00:00Z', '2a02:2455:1864:5d00:3b74:5820:4a29:3b87')
+    add('2026-12-09T08:00:00Z', HOME)
+    add('2026-11-20T08:00:00Z', '2a02:2455:1864:5d00:3b74:5820:4a29:3b87')   // older than 7 days: kept
+    add('2026-12-09T08:00:00Z', '2001:db8::1')
+    expect(e.rescopeWanIp(db, { now })).toBe(2)
+    expect(db.prepare('SELECT ip_scope FROM events ORDER BY id').all().map(r => r.ip_scope)).toEqual(['lan', 'router', 'wan', 'wan'])
+  })
+
+  it('rescope at start keeps old router entries of a former WAN ip', () => {
+    const db = openDb(':memory:')
+    insertEvent(db, { ts: 'x', received_at: 'x', event: 'e', severity: 'info', src_ip: HOME, ip_scope: 'router' })
+    expect(Enricher.fromEnv({}).rescope(db)).toBe(0)
   })
 
   it('DHCP DISCOVER/REQUEST from 0.0.0.0 to 67/udp is dropped, no alert', () => {
