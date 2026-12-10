@@ -5,13 +5,13 @@ import { SeverityBadge, formatTime, CopyButton, Empty } from './format'
 export default function IpDetailModal({ token, ip, onClose, onAlert }) {
   const { data, error } = useSecurityGet(token, `/ip/${encodeURIComponent(ip)}`)
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 dark:bg-black/60 p-2 sm:p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h3 className="font-mono text-base font-semibold text-gray-900 dark:text-white">{ip}</h3>
-          <button onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
+    <div className="safe-modal-overlay fixed inset-0 z-[60] flex items-center justify-center bg-black/40 dark:bg-black/60" onClick={onClose}>
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-full sm:max-h-[85dvh] min-h-0 flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <h3 className="font-mono text-base font-semibold text-gray-900 dark:text-white break-all">{ip}</h3>
+          <button onClick={onClose} aria-label="Close" className="-m-2 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
         </div>
-        <div className="overflow-y-auto p-4 space-y-4">
+        <div className="overflow-y-auto overscroll-contain min-h-0 p-4 space-y-4">
           {error && <p className="text-sm text-red-600">{error}</p>}
           {data?.available === false && <p className="text-sm text-orange-600">seclog not reachable</p>}
           {data?.available && (
@@ -48,10 +48,10 @@ export default function IpDetailModal({ token, ip, onClose, onAlert }) {
                 {!data.events.length && <Empty>No events.</Empty>}
                 <div className="text-xs font-mono">
                   {data.events.map(e => (
-                    <div key={e.id} className="flex gap-2 py-0.5">
-                      <span className="text-gray-400 w-32 shrink-0">{formatTime(e.ts)}</span>
-                      <span className="w-32 shrink-0 truncate text-gray-700 dark:text-gray-300">{e.event}</span>
-                      <span className="flex-1 truncate text-gray-500">{[e.app, e.user, e.vhost && `${e.vhost}${e.path || ''}`, e.status, e.msg].filter(Boolean).join(' · ')}</span>
+                    <div key={e.id} className="flex flex-wrap md:flex-nowrap gap-x-2 py-0.5">
+                      <span className="text-gray-400 md:w-32 shrink-0">{formatTime(e.ts)}</span>
+                      <span className="flex-1 min-w-0 md:flex-none md:w-32 md:shrink-0 truncate text-gray-700 dark:text-gray-300">{e.event}</span>
+                      <span className="basis-full md:basis-auto md:flex-1 min-w-0 truncate text-gray-500">{[e.app, e.user, e.vhost && `${e.vhost}${e.path || ''}`, e.status, e.msg].filter(Boolean).join(' · ')}</span>
                     </div>
                   ))}
                 </div>

@@ -57,9 +57,9 @@ export default function SecurityView({ token, onClose }) {
   const mailFailing = open.data?.mail?.state === 'failing'
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-0 sm:p-4">
-      <div className="bg-white dark:bg-gray-800 sm:rounded-xl shadow-2xl w-full max-w-6xl h-full sm:h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+    <div className="safe-dialog-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60">
+      <div className="safe-dialog-panel bg-white dark:bg-gray-800 sm:rounded-xl shadow-2xl w-full max-w-6xl h-full sm:h-[92dvh] sm:max-h-full min-h-0 flex flex-col overflow-hidden">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
           <h2 className="text-base font-semibold text-gray-900 dark:text-white">Security</h2>
           <div className="flex items-center gap-3">
             {nav.tab === 'overview' && (
@@ -68,7 +68,7 @@ export default function SecurityView({ token, onClose }) {
                 {RANGES.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             )}
-            <button onClick={close} aria-label="Close" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
+            <button onClick={close} aria-label="Close" className="-m-2 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
           </div>
         </div>
 
@@ -79,7 +79,7 @@ export default function SecurityView({ token, onClose }) {
           </div>
         ) : (
           <>
-            <div role="tablist" className="flex gap-1 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+            <div role="tablist" className="shrink-0 flex gap-1 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
               {TABS.map(([id, label]) => (
                 <button key={id} role="tab" aria-selected={nav.tab === id} onClick={() => { setEventFilter({}); setNav({ tab: id }) }}
                   className={`px-3 py-1.5 text-sm rounded-t whitespace-nowrap ${nav.tab === id
@@ -95,7 +95,7 @@ export default function SecurityView({ token, onClose }) {
                 ⚠ Mail delivery failing – alerts are not reaching your inbox. Check the SMTP settings (Settings tab).
               </button>
             )}
-            <div className="overflow-y-auto flex-1">
+            <div className="overflow-y-auto overscroll-contain flex-1 min-h-0">
               {nav.tab === 'overview' && <Overview token={token} range={range} onAlert={showAlert} onIp={showIp} onTab={go} />}
               {nav.tab === 'alerts' && !nav.alertId && <AlertList token={token} onAlert={showAlert} />}
               {nav.tab === 'alerts' && nav.alertId && (

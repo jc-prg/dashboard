@@ -37,6 +37,36 @@ html.dark body {
   }
 }
 
+/* Full-screen dialogs (security view): on phones the panel fills the screen and
+   its background reaches under the status bar / home indicator, but its content
+   (header with the close button) stays inside the safe area - otherwise it sits
+   under the translucent status bar (blurred, not tappable). From sm up the
+   overlay keeps at least 1rem and the panel is centered inside the safe area. */
+.safe-dialog-overlay {
+  padding: 0;
+}
+.safe-dialog-panel {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+@media (min-width: 640px) {
+  .safe-dialog-overlay {
+    padding: max(env(safe-area-inset-top, 0px), 1rem) max(env(safe-area-inset-right, 0px), 1rem)
+      max(env(safe-area-inset-bottom, 0px), 1rem) max(env(safe-area-inset-left, 0px), 1rem);
+  }
+  .safe-dialog-panel {
+    padding: 0;
+  }
+}
+
+/* Centered modals on top of a full-screen dialog: keep them inside the safe area */
+.safe-modal-overlay {
+  padding: max(env(safe-area-inset-top, 0px), 0.5rem) max(env(safe-area-inset-right, 0px), 0.5rem)
+    max(env(safe-area-inset-bottom, 0px), 0.5rem) max(env(safe-area-inset-left, 0px), 0.5rem);
+}
+
 /* Thin scrollbars that match the theme: thumb at 30% opacity, 80% on hover.
    Thumb color: gray-500 in light mode, gray-400 in dark mode. */
 :root {

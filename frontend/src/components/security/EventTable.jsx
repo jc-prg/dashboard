@@ -68,19 +68,26 @@ function RelatedEvents({ token, e }) {
 
 function EventRow({ e, onIp, token }) {
   const [open, setOpen] = useState(false)
+  const hasDetail = e.user || e.vhost || e.path || e.msg || e.status
+  // From md up one row with fixed columns. Narrower (phones) the columns don't fit, so the row
+  // wraps: time · severity · event / app · ip / details - nothing is cut off or overflows.
   return (
     <div className="border-b border-gray-100 dark:border-gray-700 last:border-0">
-      <button onClick={() => setOpen(o => !o)} className="w-full text-left px-4 py-1.5 flex items-center gap-3 text-xs hover:bg-gray-50 dark:hover:bg-gray-700/40">
-        <span className="text-gray-400 w-32 shrink-0 font-mono">{formatTime(e.ts)}</span>
+      <button onClick={() => setOpen(o => !o)}
+        className="w-full text-left px-4 py-1.5 flex flex-wrap md:flex-nowrap items-center gap-x-3 gap-y-0.5 text-xs hover:bg-gray-50 dark:hover:bg-gray-700/40">
+        <span className="text-gray-400 md:w-32 shrink-0 font-mono">{formatTime(e.ts)}</span>
         <SeverityBadge severity={e.severity} className="w-16 text-center shrink-0" />
-        <span className="w-36 shrink-0 font-mono text-gray-800 dark:text-gray-200 truncate">{e.event}</span>
-        <span className="w-24 shrink-0 text-gray-500 truncate">{e.app}</span>
-        <span className="w-32 shrink-0 truncate"><IpLink ip={e.src_ip} scope={e.ip_scope} onIp={onIp} /></span>
-        <span className="flex-1 min-w-0 truncate font-mono text-gray-600 dark:text-gray-400">
-          {e.user && <span className="text-gray-800 dark:text-gray-200">{e.user} </span>}
-          {e.vhost && <span className="text-gray-400">{e.vhost}</span>}{e.path || (e.msg && ` ${e.msg}`)}
-          {e.status && <span className="text-gray-400"> {e.status}</span>}
-        </span>
+        <span className="flex-1 min-w-0 md:flex-none md:w-36 md:shrink-0 font-mono text-gray-800 dark:text-gray-200 truncate">{e.event}</span>
+        <span aria-hidden="true" className="basis-full h-0 md:hidden" />
+        <span className="max-w-[45%] md:max-w-none md:w-24 shrink-0 text-gray-500 truncate">{e.app}</span>
+        <span className="min-w-0 md:w-32 md:shrink-0 truncate"><IpLink ip={e.src_ip} scope={e.ip_scope} onIp={onIp} /></span>
+        {hasDetail && (
+          <span className="basis-full md:basis-auto md:flex-1 min-w-0 truncate font-mono text-gray-600 dark:text-gray-400">
+            {e.user && <span className="text-gray-800 dark:text-gray-200">{e.user} </span>}
+            {e.vhost && <span className="text-gray-400">{e.vhost}</span>}{e.path || (e.msg && ` ${e.msg}`)}
+            {e.status && <span className="text-gray-400"> {e.status}</span>}
+          </span>
+        )}
       </button>
       {open && e.request_id && <RelatedEvents token={token} e={e} />}
       {open && (
