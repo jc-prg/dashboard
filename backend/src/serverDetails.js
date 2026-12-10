@@ -23,6 +23,32 @@ function buildLinuxCommand() {
   ].join('; ')
 }
 
+// macOS has no /proc: use sw_vers, BSD df, top, vm_stat/sysctl and kern.boottime instead.
+// The commands also run under zsh (the default login shell on macOS).
+function buildMacosCommand() {
+  return [
+    'echo "DISTRO:$(sw_vers -productName) $(sw_vers -productVersion)"',
+    'echo "KERNEL:$(uname -r)"',
+    // Real disks only (/dev/…), POSIX format in KiB; mount points may contain spaces ($6..NF).
+    // APFS system volumes under /System/Volumes are skipped, except Data (user data).
+    // Sizes are formatted like `df -h` on Linux (e.g. 20G, 1.5T).
+    "df -kP | awk 'function h(k){u=\"KMGTP\";i=1;while(k>=1024&&i<5){k/=1024;i++};return sprintf((k<10&&i>1)?\"%.1f%s\":\"%.0f%s\",k,substr(u,i,1))} " +
+      "NR>1 && $1 ~ /^\\/dev\\// {m=$6;for(i=7;i<=NF;i++)m=m\" \"$i; if(m ~ /^\\/System\\/Volumes\\// && m != \"/System/Volumes/Data\")next; printf \"STORAGE:%s=%s|%s|%s\\n\",m,$5,h($3),h($2)}'",
+    // Two top samples one second apart; the second reflects current usage ("CPU usage: x% user, y% sys, z% idle")
+    "top -l 2 -n 0 -s 1 | awk '/^CPU usage/{v=$7} END{gsub(/%/,\"\",v); printf \"CPU:%.1f\\n\",(v==\"\")?0:100-v}'",
+    // Used = total - (free + inactive + speculative pages), comparable to MemAvailable on Linux
+    "vm_stat | awk -v t=\"$(sysctl -n hw.memsize)\" -v ps=\"$(sysctl -n hw.pagesize)\" '/^Pages (free|inactive|speculative):/{a+=$NF+0} END{printf \"MEM_USED:%dMB\\nMEM_TOTAL:%dMB\\n\",int((t-a*ps)/1048576),int(t/1048576)}'",
+    // kern.boottime: "{ sec = 1700000000, usec = 0 } Thu Nov …"
+    "b=$(sysctl -n kern.boottime | awk -F'[ ,]+' '{print $4}'); echo \"STARTED:$(date -r \"$b\" '+%Y-%m-%d %H:%M:%S')\"",
+  ].join('; ')
+}
+
+function buildServerCommand(os) {
+  if (os === 'windows') return buildWindowsCommand()
+  if (os === 'macos') return buildMacosCommand()
+  return buildLinuxCommand()
+}
+
 function buildWindowsCommand() {
   const ps = [
     // All drives with available space, output STORAGE:<root>=<pct%>|<used>GB|<total>GB
@@ -117,7 +143,7 @@ function buildPathUsageScript(paths) {
 
 function buildPathUsageCommand(paths, os) {
   if (os === 'windows') return `powershell -NoProfile -Command "${buildPathUsageScript(paths)}"`
-  // du -L follows symlinks; GNU and BusyBox du skip directory cycles and count every file
+  // du -L follows symlinks; GNU, BusyBox and BSD (macOS) du skip directory cycles and count every file
   // only once, even when it is reachable through several links. -d 1 also lists every
   // subdirectory directly inside the path ("<KiB>\t<path>/<dir>"), the path's total comes last;
   // the files directly inside are the rest. Unreadable subdirs are skipped, missing paths print nothing.
@@ -221,7 +247,7 @@ async function fetchServerDetails(item, { force = false } = {}) {
 
   const mgmt = item.management
   const os = mgmt.os || 'linux'
-  const command = os === 'windows' ? buildWindowsCommand() : buildLinuxCommand()
+  const command = buildServerCommand(os)
 
   const sshResult = await runSshCommand({
     host: mgmt.host,
@@ -424,6 +450,8 @@ module.exports = {
   fetchComposeStorage,
   computeWarnings,
   getWarnings,
+  buildServerCommand,
+  parseOutput,
   buildPathUsageCommand,
   buildPathUsageScript,
   parsePathUsage,

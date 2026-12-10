@@ -1,12 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { EmojiMenu } from './EmojiPicker'
 import { securityGet } from '../hooks/useSecurity'
+import { OS_OPTIONS, OS_LABELS } from '../data/osOptions'
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
 const CATEGORIES = ['project', 'server', 'tool']
 const MGMT_TYPES = ['none', 'ssh-server', 'ssh-compose']
-const OS_OPTIONS = ['linux', 'windows']
 
 // Uploaded icons: small files are kept as they are (animated GIF, ICO, SVG); larger
 // raster images are scaled down in the browser so items.yml stays small.
@@ -1019,7 +1019,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                         onChange={e => set('mgmtOs', e.target.value)}
                       >
                         {OS_OPTIONS.map(os => (
-                          <option key={os} value={os}>{os.charAt(0).toUpperCase() + os.slice(1)}</option>
+                          <option key={os} value={os}>{OS_LABELS[os]}</option>
                         ))}
                       </select>
                     </Field>

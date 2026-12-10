@@ -229,3 +229,47 @@ describe('storage monitoring', () => {
     expect(needsWarningPoll(monitored([{ path: '/srv' }]))).toBe(false)
   })
 })
+
+describe('operating systems', () => {
+  const { buildServerCommand, parseOutput, buildPathUsageCommand } = require('../serverDetails')
+
+  it('picks the command per os (linux is the default)', () => {
+    expect(buildServerCommand('linux')).toContain('/proc/meminfo')
+    expect(buildServerCommand(undefined)).toContain('/proc/meminfo')
+    expect(buildServerCommand('windows')).toMatch(/^powershell /)
+    const mac = buildServerCommand('macos')
+    expect(mac).toContain('sw_vers')
+    expect(mac).toContain('vm_stat')
+    expect(mac).toContain('kern.boottime')
+    expect(mac).not.toContain('/proc/')
+  })
+
+  it('measures macOS paths with BSD du', () => {
+    expect(buildPathUsageCommand(['/Users/me/data'], 'macos')).toContain(`du -kL -d 1 -- '/Users/me/data'`)
+  })
+
+  it('parses the macOS output, also mount points with spaces', () => {
+    const out = [
+      'DISTRO:macOS 14.5',
+      'KERNEL:23.5.0',
+      'STORAGE:/=5%|9.7G|460G',
+      'STORAGE:/Volumes/My Disk=27%|511M|1.9G',
+      'CPU:15.8',
+      'MEM_USED:11694MB',
+      'MEM_TOTAL:16384MB',
+      'STARTED:2023-11-14 23:13:20',
+    ].join('\n')
+    expect(parseOutput(out)).toEqual({
+      distro: 'macOS 14.5',
+      kernel: '23.5.0',
+      storageList: [
+        { mount: '/', value: '5%|9.7G|460G' },
+        { mount: '/Volumes/My Disk', value: '27%|511M|1.9G' },
+      ],
+      cpuUsage: '15.8%',
+      memUsed: '11694MB',
+      memTotal: '16384MB',
+      startedAt: '2023-11-14 23:13:20',
+    })
+  })
+})

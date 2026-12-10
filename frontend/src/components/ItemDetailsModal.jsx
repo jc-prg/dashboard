@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import StatusBadge from './StatusBadge'
 import ActionButton from './ActionButton'
 import { WarningList } from './WarningBadge'
+import { OS_LABELS } from '../data/osOptions'
 
 function Row({ label, value }) {
   if (!value && value !== 0) return null
@@ -106,7 +107,7 @@ export default function ItemDetailsModal({ item, token, onAction, onEdit, onClos
                   <Row label="Host" value={mgmt.host} />
                   <Row label="Port" value={mgmt.port !== 22 ? mgmt.port : null} />
                   <Row label="User" value={mgmt.user} />
-                  <Row label="OS" value={mgmt.os} />
+                  <Row label="OS" value={OS_LABELS[mgmt.os] || mgmt.os} />
                   <Row label="Check interval" value={mgmt.checkInterval ? `${mgmt.checkInterval}s` : null} />
                   <Row label="CPU warning" value={mgmt.cpuWarning ? `≥ ${mgmt.cpuWarning}%` : null} />
                   <Row label="Memory warning" value={mgmt.memoryWarning ? `≥ ${mgmt.memoryWarning}%` : null} />
