@@ -71,6 +71,8 @@ services:
       - ${SECLOG_DIR:-./config/seclog-dev/seclog}:/logs/seclog:ro
       # home Nextcloud logs (optional)
       - ${SECLOG_NEXTCLOUD_LOGS:-./config/seclog-dev/nextcloud}:/logs/nextcloud:ro
+      # remote Nextcloud logs written by logpull (<app>/*.log)
+      - ./config/seclog-remote:/logs/remote:ro
     environment:
       - PORT=3002
       - SECLOG_API_TOKEN=${SECLOG_API_TOKEN:-}
@@ -99,6 +101,33 @@ services:
     networks:
       - dashboard
 
+  # Pulls the logs of a remote Nextcloud on webhosting without root/SSH (logpull/php/seclog-tail.php)
+  # over HTTPS into config/seclog-remote/<app>/ - seclog tails them like local logs. Idle without
+  # LOGPULL_URL. Holds only the read token of the endpoint; no access to secrets, state or seclog's db.
+  logpull:
+    build: ./logpull
+    restart: always
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # both must be writable for uid 1000
+      - ./config/seclog-remote:/out
+      - ./config/logpull-state:/state
+    environment:
+      - LOGPULL_URL=${LOGPULL_URL:-}
+      - LOGPULL_TOKEN=${LOGPULL_TOKEN:-}
+      - LOGPULL_APP=${LOGPULL_APP:-nextcloud-strato}
+      - LOGPULL_FILES=${LOGPULL_FILES:-nextcloud,audit}
+      - LOGPULL_INTERVAL_SEC=${LOGPULL_INTERVAL_SEC:-60}
+      - LOGPULL_START_AT=${LOGPULL_START_AT:-start}
+      - LOGPULL_MAX_MB=${LOGPULL_MAX_MB:-20}
+    # own network: needs internet access only, nothing on dashboard_net
+    networks:
+      - logpull
+
   frontend:
     build: ./frontend
     restart: always
@@ -124,3 +153,5 @@ networks:
       # Fixed bridge name so the host firewall can allow it, e.g. on NixOS:
       # networking.firewall.interfaces."br-dashboard".allowedTCPPorts = [ ... ];
       com.docker.network.bridge.name: br-dashboard
+  logpull:
+    name: dashboard_logpull

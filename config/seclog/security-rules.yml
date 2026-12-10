@@ -136,6 +136,7 @@ detect:
       - { app: proxy,          max_silence: 30m }   # the proxy always has traffic
       - { app: host,           max_silence: 30m }   # heartbeat every minute (seclog-f2b-status)
       - { app: nextcloud-home, max_silence: 24h }   # only once its log is mounted
+      - { app: nextcloud-strato, max_silence: 30m } # logpull heartbeat every 5 min (only once it ever pulled)
     severity: medium
     summary: "Quelle {{app}} liefert keine Daten"
     title: "Quelle {{app}} liefert seit {{silence}} keine Daten"

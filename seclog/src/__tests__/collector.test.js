@@ -8,7 +8,7 @@ const { compileRules } = require('../rules/loader')
 const { Enricher } = require('../enrich')
 const { NORMALIZERS } = require('../normalizers')
 const { Collector } = require('../collector')
-const { InputManager } = require('../inputs/manager')
+const { InputManager, loadInputs } = require('../inputs/manager')
 const { diffBans } = require('../f2bStatus')
 const { Maintenance } = require('../maintenance')
 
@@ -172,6 +172,30 @@ describe('InputManager + restart', () => {
     m2.stop()
     expect(db.prepare('SELECT app, count(*) AS n FROM events GROUP BY app').all()).toEqual([{ app: 'todo', n: 3 }])
     expect(m2.lastSeen().get('todo').configured).toBe(true)
+  })
+
+  it('remote nextcloud: host from the input, heartbeats keep the source alive without events', () => {
+    fs.mkdirSync(path.join(dir, 'nextcloud-strato'))
+    const nc = JSON.stringify({ reqId: 'q1', level: 2, time: at(0), remoteAddr: '203.0.113.7', user: '--', app: 'core',
+      method: 'POST', url: '/login', message: "Login failed: 'bob' (Remote IP: '203.0.113.7')" })
+    fs.writeFileSync(path.join(dir, 'nextcloud-strato', 'nextcloud.log'), nc + '\n')
+    fs.writeFileSync(path.join(dir, 'nextcloud-strato', 'heartbeat.log'), JSON.stringify({ time: at(1), app: 'seclog-heartbeat', level: 0, message: 'logpull ok' }) + '\n')
+    const { db, collector } = setup({})
+    const inputs = loadInputs(null, NORMALIZERS).filter(i => i.pattern === '/logs/remote/*/*.log')
+      .map(i => ({ ...i, pattern: path.join(dir, '*', '*.log'), host: 'strato' }))
+    const m = new InputManager({ db, collector, inputs })
+    m.discover()
+    expect(m.poll()).toBe(2)
+    m.stop()
+    expect(db.prepare('SELECT app, host, event FROM events').all()).toEqual([{ app: 'nextcloud-strato', host: 'strato', event: 'auth.failed' }])
+    expect(db.prepare('SELECT errors FROM cursors').all().every(r => r.errors === 0)).toBe(true)
+    expect(m.lastSeen().get('nextcloud-strato').last_line_at).toBeTruthy()
+  })
+
+  it('loadInputs rejects an invalid host', () => {
+    const file = path.join(dir, 'inputs.yml')
+    fs.writeFileSync(file, 'files:\n  - { path: /x.log, normalizer: nextcloud, app: a, host: 5 }\n')
+    expect(() => loadInputs(file, NORMALIZERS)).toThrow(/host/)
   })
 })
 

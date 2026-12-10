@@ -32,6 +32,13 @@ npm test           # run all tests (jest)
 docker compose up -d --build seclog   # rebuild/restart after seclog changes
 ```
 
+## logpull commands (in `logpull/`)
+
+```bash
+npm test           # run all tests (jest; PHP endpoint tests need `php` or LOGPULL_PHP)
+docker compose up -d --build logpull   # rebuild/restart after logpull changes
+```
+
 ## Frontend commands (in `frontend/`)
 
 ```bash
@@ -80,6 +87,11 @@ the frontend polls `/api/auth/check`), `auth.2fa_failed` / `auth.success` (`rout
 (`index.js`); `2FA_REQUIRED` and requests without credentials are `secQuiet`. `seclogAdmin.js` writes
 `admin.change` for successful item/import/export/action/settings requests (route table). Tests write nothing unless
 `SECLOG_FILE` is set. `f2bStatus.js` derives bans from the host's status file, `maintenance.js` does retention/backup.
+Remote Nextcloud on webhosting (no root/SSH): `logpull/` container pulls new lines from
+`logpull/php/seclog-tail.php` (token header, offset + file id, follows rotation) over HTTPS into
+`config/seclog-remote/<app>/*.log` (+ `heartbeat.log`, recognized by the nextcloud normalizer as liveness);
+seclog tails `/logs/remote/*/*.log` (app from the directory, `host` per input). logpull has its own network,
+offsets in `config/logpull-state/`, idle without `LOGPULL_URL`. Setup: `logpull/README.md`.
 Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
 `{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.
 Rights separation: seclog mounts only log directories read-only plus `config/seclog` (ro) and

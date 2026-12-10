@@ -66,7 +66,7 @@ class Collector {
   // lines of one input file. Runs inside the caller's transaction. -> { events, errors, heartbeats }
   processLines(input, lines) {
     const normalize = this.normalizers[input.normalizer]
-    const ctx = { host: this.host, app: input.app, rules: this.rules }
+    const ctx = { host: input.host || this.host, app: input.app, rules: this.rules }
     const result = { events: 0, errors: 0, lastError: null }
     for (const line of lines) {
       let out

@@ -1,0 +1,16 @@
+{
+  "name": "dashboard-logpull",
+  "version": "0.1.0",
+  "description": "Pulls remote Nextcloud logs (seclog-tail.php) into local files for seclog",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "jest --runInBand"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

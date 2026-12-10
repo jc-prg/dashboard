@@ -13,6 +13,8 @@ const DEFAULT_INPUTS = [
   { path: '/logs/seclog/host/host-journal.jsonl', normalizer: 'journal', app: 'host' },
   { path: '/logs/nextcloud/nextcloud.log', normalizer: 'nextcloud', app: 'nextcloud-home' },
   { path: '/logs/nextcloud/audit.log', normalizer: 'nextcloud', app: 'nextcloud-home' },
+  // remote Nextcloud logs pulled by the logpull container (out/<app>/*.log)
+  { path: '/logs/remote/*/*.log', normalizer: 'nextcloud', app_from: 'dir', host: 'remote' },
 ]
 
 function loadInputs(file, normalizers) {
@@ -25,7 +27,8 @@ function loadInputs(file, normalizers) {
   return list.map((f, i) => {
     if (!f.path || !normalizers[f.normalizer]) throw new Error(`input ${i}: needs path and a known normalizer (${Object.keys(normalizers).join(', ')})`)
     if (!f.app && f.app_from !== 'dir') throw new Error(`input ${f.path}: needs app or app_from: dir`)
-    return { pattern: f.path, normalizer: f.normalizer, app: f.app || null, appFromDir: f.app_from === 'dir', startAt: f.start_at || 'start' }
+    if (f.host !== undefined && (typeof f.host !== 'string' || !f.host)) throw new Error(`input ${f.path}: host must be a non-empty string`)
+    return { pattern: f.path, normalizer: f.normalizer, app: f.app || null, appFromDir: f.app_from === 'dir', startAt: f.start_at || 'start', host: f.host || null }
   })
 }
 

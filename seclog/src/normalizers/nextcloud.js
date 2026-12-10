@@ -22,6 +22,8 @@ function normalizeNextcloud(line, ctx) {
   let raw
   try { raw = JSON.parse(line) } catch { return { error: 'invalid JSON' } }
   if (!raw || typeof raw !== 'object') return { error: 'invalid JSON' }
+  // written by the logpull container (remote Nextcloud) after each successful cycle: liveness only
+  if (raw.app === 'seclog-heartbeat') return { heartbeat: true }
   const ts = toUtc(raw.time)
   if (!ts) return { error: 'timestamp without offset' }
 

@@ -116,6 +116,10 @@ describe('nextcloud', () => {
   it('ignores everything else', () => {
     expect(n(nc({ message: 'Cache cleared' }), ctx).event).toBeUndefined()
   })
+
+  it('heartbeat of the logpull container counts as liveness only', () => {
+    expect(n(JSON.stringify({ time: '2026-12-10T10:00:00.000Z', app: 'seclog-heartbeat', level: 0, message: 'logpull ok' }), ctx)).toEqual({ heartbeat: true })
+  })
 })
 
 describe('secevent', () => {

@@ -4,6 +4,7 @@
 #   app_from: dir  -> app = name of the directory containing the file (apps/<app>/<app>.jsonl);
 #                     an "app" inside the event is overwritten
 #   start_at: end  -> skip the existing content on the very first start (default: start)
+#   host:          -> "host" of the events (default: SECLOG_HOST_NAME)
 # Changes need a restart: docker compose restart seclog
 files:
   - { path: /logs/proxy/access.json,              normalizer: nginx-json, app: proxy }
@@ -11,3 +12,5 @@ files:
   - { path: /logs/seclog/host/host-journal.jsonl, normalizer: journal,    app: host }
   - { path: /logs/nextcloud/nextcloud.log,        normalizer: nextcloud,  app: nextcloud-home }
   - { path: /logs/nextcloud/audit.log,            normalizer: nextcloud,  app: nextcloud-home }
+  # remote Nextcloud via logpull: app = LOGPULL_APP (directory), heartbeat.log = liveness
+  - { path: /logs/remote/*/*.log,                 normalizer: nextcloud,  app_from: dir, host: strato }

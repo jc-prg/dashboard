@@ -14,6 +14,11 @@ config/seclog-dev/
 # seclog database and backups
 config/seclog-state/*
 !config/seclog-state/.gitkeep
+# logpull output (remote logs) and its offsets
+config/seclog-remote/*
+!config/seclog-remote/.gitkeep
+config/logpull-state/*
+!config/logpull-state/.gitkeep
 
 # User config — copy items.yml.sample to items.yml to get started
 config/items.yml
@@ -23,6 +28,7 @@ node_modules/
 backend/node_modules/
 frontend/node_modules/
 seclog/node_modules/
+logpull/node_modules/
 
 # Build output
 frontend/dist/

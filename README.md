@@ -167,6 +167,7 @@ Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/
 | Own apps | `/logs/seclog/apps/<app>/*.jsonl` | `secevent` – the app name comes from the directory |
 | Dashboard itself (failed logins, 2FA, rate limit) | `/logs/seclog/apps/dashboard/dashboard.jsonl` (written by the backend via `backend/src/seclog.js`) | `secevent` |
 | Home Nextcloud (optional) | `/logs/nextcloud/{nextcloud,audit}.log` | `nextcloud` |
+| Remote Nextcloud on webhosting (optional, pulled by the `logpull` container, see `logpull/README.md`) | `/logs/remote/<app>/*.log` | `nextcloud` – app from the directory |
 
 Rules: `config/seclog/security-rules.yml` (reloaded on change; an invalid file is rejected and shown under
 Sources), inputs: `config/seclog/inputs.yml`. Database and daily backups (7): `config/seclog-state/`.
@@ -179,6 +180,7 @@ the program name.
 | `SECLOG_PROXY_LOGS`     | Directory with the proxy's `access.json` (prod: `/projects/prod/proxy/log`) |
 | `SECLOG_DIR`            | `/var/log/seclog` with `host/` and `apps/` (replaces `SECLOG_HOST_LOGS` of phase 1) |
 | `SECLOG_NEXTCLOUD_LOGS` | Home Nextcloud log directory (optional)                                 |
+| `LOGPULL_URL`, `LOGPULL_TOKEN` | Remote Nextcloud: url of `seclog-tail.php` and its token (empty = logpull idle) |
 | `SECLOG_WAN_HOST`       | DynDNS name of the own connection: requests from that ip count as LAN (hairpin) |
 | `SECLOG_GID`            | Group that may read the log directories (default 1500 = `seclog`)       |
 | `SECLOG_ROUTER_IPS`     | Router LAN address(es), shown dark green like the own WAN ip (default `192.168.178.1`) |
