@@ -19,6 +19,8 @@ config/seclog-remote/*
 !config/seclog-remote/.gitkeep
 config/logpull-state/*
 !config/logpull-state/.gitkeep
+# local helper script, not part of the repo
+logpull/php/get-log-files.php
 
 # User config — copy items.yml.sample to items.yml to get started
 config/items.yml
