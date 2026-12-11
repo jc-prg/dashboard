@@ -232,7 +232,7 @@ detect:
   - id: source-silent
     type: absence
     sources:
-      - { app: proxy,            max_silence: 30m }   # proxy always has traffic
+      - { app: proxy,            max_silence: 90m }   # heartbeat every 60 min (seclog-proxy-heartbeat)
       - { app: host,             max_silence: 24h }
       - { app: nextcloud-home,   max_silence: 24h }
     severity: medium
@@ -393,6 +393,7 @@ Die Leserechte auf Host-Logs über die Gruppe `seclog` (GID 1500) vergeben, die 
 | SQLite-Modul | `node:sqlite` (in Node 22 eingebaut) statt `better-sqlite3` | Kein natives Modul, das im Image auf dem Raspberry Pi kompiliert werden müsste |
 | Konfiguration | `config/seclog/security-rules.yml` und `config/seclog/inputs.yml`, als **Verzeichnis** gemountet | Ein einzeln gemounteter File-Bind behält nach dem Speichern mit einem Editor die alte Inode, Hot Reload würde nicht greifen |
 | fail2ban-Bans | `f2b.ban`/`f2b.unban` aus dem Vergleich der Status-Datei (`f2b-status.json`, jede Minute) | fail2ban schreibt unter Debian nach `/var/log/fail2ban.log`, nicht ins Journal. Der erste Lauf merkt sich nur den Stand |
+| Quelle `proxy` | Heartbeat alle 60 min: Host-Timer `seclog-proxy-heartbeat` ruft `http://127.0.0.1/.well-known/seclog-heartbeat` auf, `00-default.conf` antwortet nur privaten Quell-IPs mit 204 (sonst 444). Der Normalizer zählt die Zeile nur als Lebenszeichen (keine Statistik, kein Event), `max_silence: 90m` | Nachts gibt es stundenlang keinen Verkehr, `max_silence: 30m` meldete dann einen stillen Proxy (Meldung nach 7 h Ruhe). Die Zeile kommt von nginx selbst, belegt also, dass der Proxy läuft und `access.json` schreibt. Docker-Netze sind je nach Daemon-Konfiguration 172.16/12 oder 10.x, daher alle privaten Netze |
 | Quelle `host` | Heartbeat jede Minute (`SyslogIdentifier=seclog-heartbeat` am Status-Timer), `max_silence: 30m` | Ohne Heartbeat wäre der Journal-Export an ruhigen Tagen still, und `source-silent` könnte einen toten Export nicht von „keine SSH-Logins“ unterscheiden |
 | sshd unter Debian | Journal-Filter auf `ssh.service` **und** `sshd.service`, Identifier `sshd`/`sshd-session` | Debian nennt die Unit `ssh.service`, OpenSSH ≥ 9.8 loggt als `sshd-session` |
 | FW-WATCH | Eigene Unit `seclog-fw-watch.service` (`nft -f`), **nicht** `nftables.service`. LAN-Set alle RFC1918-Netze | `/etc/nftables.conf` beginnt mit `flush ruleset` und würde die Docker-Regeln löschen |

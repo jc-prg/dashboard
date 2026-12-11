@@ -7,6 +7,7 @@ const { toUtc } = require('../util')
 const { DEFAULT_SEVERITY } = require('./catalog')
 
 const RECON = /^\/(status\.php|ocs\/v[12]\.php\/cloud\/capabilities)$/
+const HEARTBEAT_URI = '/.well-known/seclog-heartbeat'
 
 function classifyRequest({ path, status, limit_req }, scannerPaths) {
   if (scannerPaths && scannerPaths.test(path)) return { event: 'http.scan' }
@@ -27,6 +28,9 @@ function normalizeNginxJson(line, ctx) {
   if (!ts) return { error: 'timestamp without offset' }
 
   const status = Number.isInteger(raw.status) ? raw.status : Number(raw.status) || null
+  // life signal of the proxy (host timer seclog-proxy-heartbeat, every 60 min): liveness only - no
+  // request statistics, no event. nginx answers 204 only to private source addresses, others get 444.
+  if (raw.uri === HEARTBEAT_URI && status === 204) return { heartbeat: true }
   const { path: rawPath, has_query } = splitUri(raw.uri)
   const stats = { ts, vhost: raw.vhost || '-', status, src_ip: raw.src_ip || null }
 

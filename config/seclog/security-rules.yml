@@ -133,7 +133,7 @@ detect:
   - id: source-silent
     type: absence
     sources:
-      - { app: proxy,          max_silence: 30m }   # the proxy always has traffic
+      - { app: proxy,          max_silence: 90m }   # heartbeat every 60 min (host timer seclog-proxy-heartbeat)
       - { app: host,           max_silence: 30m }   # heartbeat every minute (seclog-f2b-status)
       - { app: nextcloud-home, max_silence: 24h }   # only once its log is mounted
       - { app: nextcloud-strato, max_silence: 30m } # logpull heartbeat every 5 min (only once it ever pulled)
@@ -141,7 +141,7 @@ detect:
     summary: "Quelle {{app}} liefert keine Daten"
     title: "Quelle {{app}} liefert seit {{silence}} keine Daten"
     advice: >-
-      Läuft die Quelle? proxy: docker ps / log/access.json. host: systemctl status seclog-journal
+      Läuft die Quelle? proxy: docker ps / log/access.json / systemctl status seclog-proxy-heartbeat.timer. host: systemctl status seclog-journal
       seclog-f2b-status.timer. Ein unerwartetes Verstummen kann auch Manipulation bedeuten.
 
   # strongest indicator: guessing succeeded. Only from the internet - a few typos at home followed

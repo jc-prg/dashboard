@@ -161,7 +161,7 @@ Deep links: `#security`, `#security/alerts`, `#security/alert/<id>`, `#security/
 
 | Source | File (in the container) | Normalizer |
 |--------|-------------------------|------------|
-| Proxy JSON access log | `/logs/proxy/access.json` | `nginx-json` – every request counts into hourly stats, only suspicious ones become events |
+| Proxy JSON access log | `/logs/proxy/access.json` | `nginx-json` – every request counts into hourly stats, only suspicious ones become events; the hourly life signal (`/.well-known/seclog-heartbeat`, 204) only keeps the source alive |
 | Host journal export (sshd, sudo, FW-WATCH, heartbeat) | `/logs/seclog/host/host-journal.jsonl` | `journal` |
 | fail2ban status | `/logs/seclog/host/f2b-status.json` | bans/unbans derived by comparison |
 | Own apps | `/logs/seclog/apps/<app>/*.jsonl` | `secevent` – the app name comes from the directory |

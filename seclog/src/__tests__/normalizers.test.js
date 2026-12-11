@@ -24,6 +24,13 @@ describe('nginx-json', () => {
     expect(r.stats).toMatchObject({ vhost: 'todo.jean-claude.de', status: 200, ts: '2026-12-09T13:03:11.000Z' })
   })
 
+  it('the proxy heartbeat (204) is liveness only; the same uri with 444 (from the internet) is a scan', () => {
+    expect(n(nginx({ uri: '/.well-known/seclog-heartbeat', status: 204, vhost: 'seclog-heartbeat', src_ip: '10.200.0.1' }), ctx)).toEqual({ heartbeat: true })
+    const outside = n(nginx({ uri: '/.well-known/seclog-heartbeat', status: 444, src_ip: '203.0.113.3' }), ctx)
+    expect(outside.stats).toBeDefined()
+    expect(outside.event).toMatchObject({ event: 'http.scan', tags: ['unknown-host'] })
+  })
+
   it.each([
     [{ uri: '/.env?x=secret', status: 404 }, 'http.scan'],
     [{ uri: '/status.php', status: 404 }, 'http.recon'],
@@ -85,6 +92,7 @@ describe('journal', () => {
     expect(e).toMatchObject({ event: 'fw.unexpected_port', severity: 'high', src_ip: '203.0.113.50', data: { dport: 21, proto: 'tcp' } })
     expect(n(journal('kernel', 'br-1234: port 1(veth) entered forwarding state'), ctx).event).toBeNull()
   })
+
   it('FW-WATCH keeps source port and TCP flags; a non-SYN packet is marked as no connection attempt', () => {
     const syn = n(journal('kernel', 'FW-WATCH IN=eth0 OUT= MAC=aa SRC=203.0.113.50 DST=192.168.1.41 LEN=60 TOS=0x00 PREC=0x00 TTL=50 ID=1 DF PROTO=TCP SPT=40000 DPT=21 WINDOW=64240 RES=0x00 SYN URGP=0'), ctx).event
     expect(syn.data).toEqual({ dport: 21, sport: 40000, proto: 'tcp', in: 'eth0', dst: '192.168.1.41', flags: ['SYN'], syn: true })
