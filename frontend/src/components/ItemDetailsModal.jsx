@@ -3,6 +3,9 @@ import StatusBadge from './StatusBadge'
 import ActionButton from './ActionButton'
 import { WarningList } from './WarningBadge'
 import { OS_LABELS } from '../data/osOptions'
+import { CATEGORY_LABELS } from '../data/categories'
+import PowerSwitchButton from './PowerSwitchButton'
+import ZigbeeSwitchList from './ZigbeeSwitchList'
 
 function Row({ label, value }) {
   if (!value && value !== 0) return null
@@ -14,8 +17,7 @@ function Row({ label, value }) {
   )
 }
 
-const CATEGORY_LABELS = { project: 'Project', server: 'Server', tool: 'Tool' }
-const MGMT_TYPE_LABELS = { 'ssh-server': 'SSH Server', 'ssh-compose': 'SSH Compose' }
+const MGMT_TYPE_LABELS = { 'ssh-server': 'SSH Server', 'ssh-compose': 'SSH Compose', 'zigbee-gateway': 'Zigbee2MQTT' }
 
 // Used storage of the compose dir, measured on the server (du). null while loading.
 function useComposeStorage(item, token) {
@@ -43,7 +45,7 @@ function useComposeStorage(item, token) {
   return storage.value ?? 'Unavailable'
 }
 
-export default function ItemDetailsModal({ item, token, onAction, onEdit, onClose }) {
+export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEdit, onClose }) {
   const mgmt = item.managementInfo
   const usedStorage = useComposeStorage(item, token)
 
@@ -99,6 +101,18 @@ export default function ItemDetailsModal({ item, token, onAction, onEdit, onClos
           {item.actions?.length > 0 && (
             <Row label="Actions" value={item.actions.join(', ')} />
           )}
+          {item.powerSwitch && (
+            <Row
+              label="Power switch"
+              value={`${item.powerSwitch.name || item.powerSwitch.device} (${item.powerSwitch.gatewayName}): ${item.powerSwitch.state?.toLowerCase() ?? 'unknown'}`}
+            />
+          )}
+          {item.zigbee && (
+            <div className="py-2 border-b border-gray-100 dark:border-gray-700">
+              <span className="text-xs text-gray-500 dark:text-gray-400">Switches</span>
+              <ZigbeeSwitchList item={item} onSwitch={onSwitch} />
+            </div>
+          )}
           {mgmt && (
             <>
               <Row label="Management" value={MGMT_TYPE_LABELS[mgmt.type] ?? mgmt.type} />
@@ -137,6 +151,9 @@ export default function ItemDetailsModal({ item, token, onAction, onEdit, onClos
           {item.actions?.map((action) => (
             <ActionButton key={action} item={item} action={action} onAction={onAction} />
           ))}
+          {item.powerSwitch && (
+            <PowerSwitchButton gatewayId={item.powerSwitch.gatewayId} sw={item.powerSwitch} onSwitch={onSwitch} />
+          )}
           <button
             onClick={() => { onClose(); onEdit(item) }}
             className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"

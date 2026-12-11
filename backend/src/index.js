@@ -19,6 +19,7 @@ const { refreshAllIcons, pruneIcons } = require('./icons')
 const { secEventOnce, secHttpLogger, seclogStatus } = require('./seclog')
 const { startSecurityAlertPoller } = require('./securityAlerts')
 const { secAdminLogger } = require('./seclogAdmin')
+const { startZigbeeSync } = require('./zigbee')
 
 maybeResetPassword()
 
@@ -135,6 +136,7 @@ app.post('/api/healthcheck/run', async (req, res) => {
 startHealthCheckScheduler(CHECK_INTERVAL_SECONDS * 1000, REQUEST_TIMEOUT_MS)
 startWarningScheduler()
 startSecurityAlertPoller()      // open security alerts -> warnings on items with security_sources
+startZigbeeSync(CHECK_INTERVAL_SECONDS * 1000) // Zigbee2MQTT gateway connections follow the config
 
 // Reload all app icons once per start so changed icons show up without waiting for the cache TTL
 try {

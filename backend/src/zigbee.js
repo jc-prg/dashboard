@@ -1,0 +1,358 @@
+'use strict'
+
+// Zigbee2MQTT gateways (items with management.type "zigbee-gateway").
+// One persistent WebSocket per gateway to the Zigbee2MQTT frontend API (<url>/api). On connect the
+// gateway sends bridge/devices and the last state of every device; afterwards each change. The
+// cache below is fed from that, so item responses show live switch states without extra requests.
+// Switching: send { topic: "<device>/set", payload: { state: "ON" | "OFF" } } and wait for the state echo.
+
+const fs = require('fs')
+const WebSocket = require('ws')
+const { loadConfig } = require('./config')
+const { isSafeUrl, tcpPing, getStatus } = require('./healthcheck')
+const { runSshCommand } = require('./ssh')
+const { isLocalHost } = require('./localExec')
+
+const SWITCH_TIMEOUT_MS = parseInt(process.env.ZIGBEE_TIMEOUT_MS || '10000', 10)
+const SHUTDOWN_TIMEOUT_MS = parseInt(process.env.ZIGBEE_SHUTDOWN_TIMEOUT_MS || '180000', 10)
+const POWER_OFF_DELAY_MS = parseInt(process.env.ZIGBEE_POWER_OFF_DELAY_S || '15', 10) * 1000
+const SHUTDOWN_POLL_MS = 5000
+const RECONNECT_MIN_MS = 2000
+const RECONNECT_MAX_MS = 60000
+const HEARTBEAT_MS = 30000
+
+// gatewayId -> { key, url, ws, connected, devices: Map<name, device>, waiters: Set, closed, backoff, timers }
+const gateways = new Map()
+
+function httpError(message, statusCode) {
+  const err = new Error(message)
+  err.statusCode = statusCode
+  return err
+}
+
+function isGateway(item) {
+  return item?.management?.type === 'zigbee-gateway'
+}
+
+function readToken(mgmt) {
+  if (!mgmt.token_file) return null
+  try {
+    return fs.readFileSync(mgmt.token_file, 'utf8').trim() || null
+  } catch (err) {
+    console.error(`[zigbee] Cannot read token file: ${err.code || err.message}`)
+    return null
+  }
+}
+
+// http://host:8181/ -> ws://host:8181/api (wss for https), token as ?token=
+function wsUrl(item) {
+  const u = new URL(item.url)
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
+  u.pathname = `${u.pathname.replace(/\/+$/, '')}/api`
+  u.search = ''
+  u.hash = ''
+  const token = readToken(item.management)
+  if (token) u.searchParams.set('token', token)
+  return u.toString()
+}
+
+// A device is a switch if it exposes a "switch" (or a top-level binary "state")
+function isSwitchDevice(dev) {
+  const exposes = dev?.definition?.exposes || []
+  return exposes.some(e => e.type === 'switch' || (e.property === 'state' && e.type === 'binary'))
+}
+
+function handleMessage(gw, raw) {
+  let msg
+  try { msg = JSON.parse(raw) } catch { return }
+  const topic = msg?.topic
+  if (typeof topic !== 'string') return
+
+  if (topic === 'bridge/devices' && Array.isArray(msg.payload)) {
+    const next = new Map()
+    for (const d of msg.payload) {
+      if (!d?.friendly_name || d.type === 'Coordinator') continue
+      const prev = gw.devices.get(d.friendly_name) || {}
+      next.set(d.friendly_name, { ...prev, name: d.friendly_name, isSwitch: isSwitchDevice(d) })
+    }
+    gw.devices = next
+    return
+  }
+  if (topic.startsWith('bridge/')) return
+
+  const availability = topic.endsWith('/availability')
+  const name = availability ? topic.slice(0, -'/availability'.length) : topic
+  if (name.includes('/')) return
+  const dev = gw.devices.get(name) || { name, isSwitch: false }
+  if (availability) {
+    const state = typeof msg.payload === 'string' ? msg.payload : msg.payload?.state
+    if (state) dev.availability = state
+  } else if (msg.payload && typeof msg.payload === 'object') {
+    const p = msg.payload
+    if (p.state === 'ON' || p.state === 'OFF') dev.state = p.state
+    if (typeof p.power === 'number') dev.power = p.power
+    if (typeof p.linkquality === 'number') dev.linkquality = p.linkquality
+    dev.updatedAt = new Date().toISOString()
+  }
+  gw.devices.set(name, dev)
+  for (const w of gw.waiters) w(name, dev)
+}
+
+function connect(gw) {
+  if (gw.closed) return
+  const ws = new WebSocket(gw.url, { handshakeTimeout: 10000 })
+  gw.ws = ws
+  let alive = true
+
+  ws.on('open', () => {
+    if (!gw.connected) console.log(`[zigbee] Connected to gateway "${gw.id}"`)
+    gw.connected = true
+    gw.lastError = null
+    gw.backoff = RECONNECT_MIN_MS
+    gw.heartbeat = setInterval(() => {
+      if (!alive) return ws.terminate()
+      alive = false
+      try { ws.ping() } catch {}
+    }, HEARTBEAT_MS)
+    gw.heartbeat.unref?.()
+  })
+  ws.on('pong', () => { alive = true })
+  ws.on('message', data => { alive = true; handleMessage(gw, data.toString()) })
+  ws.on('error', err => {
+    // Log only when the error changes, the gateway may stay unreachable for hours
+    if (gw.lastError !== err.message) console.error(`[zigbee] Gateway "${gw.id}": ${err.message}`)
+    gw.lastError = err.message
+  })
+  ws.on('close', () => {
+    clearInterval(gw.heartbeat)
+    if (gw.connected) console.log(`[zigbee] Disconnected from gateway "${gw.id}"`)
+    gw.connected = false
+    if (gw.ws !== ws || gw.closed) return
+    gw.reconnect = setTimeout(() => connect(gw), gw.backoff)
+    gw.reconnect.unref?.()
+    gw.backoff = Math.min(gw.backoff * 2, RECONNECT_MAX_MS)
+  })
+}
+
+function closeGateway(gw) {
+  gw.closed = true
+  gw.connected = false
+  clearTimeout(gw.reconnect)
+  clearInterval(gw.heartbeat)
+  try { gw.ws?.terminate() } catch {}
+  gateways.delete(gw.id)
+}
+
+// Open/close connections so they match the configured gateway items
+function syncGateways(items) {
+  const wanted = new Map()
+  for (const item of items) {
+    if (!isGateway(item) || !item.url) continue
+    if (!isSafeUrl(item.url)) {
+      console.warn(`[zigbee] Blocked unsafe gateway URL for item "${item.id}"`)
+      continue
+    }
+    wanted.set(item.id, wsUrl(item))
+  }
+  for (const gw of [...gateways.values()]) {
+    if (wanted.get(gw.id) !== gw.url) closeGateway(gw)
+  }
+  for (const [id, url] of wanted) {
+    if (gateways.has(id)) continue
+    const gw = { id, url, connected: false, devices: new Map(), waiters: new Set(), closed: false, backoff: RECONNECT_MIN_MS }
+    gateways.set(id, gw)
+    connect(gw)
+  }
+}
+
+function startZigbeeSync(intervalMs) {
+  const run = () => {
+    try { syncGateways(loadConfig()) } catch (err) { console.error('[zigbee] Sync failed:', err.message) }
+  }
+  run()
+  setInterval(run, intervalMs).unref?.()
+}
+
+function stopAll() {
+  for (const gw of [...gateways.values()]) closeGateway(gw)
+}
+
+// ─── Read ────────────────────────────────────────────────────────────────────
+
+function switchInfo(gw, sw, allItems) {
+  const dev = gw?.devices.get(sw.device)
+  const server = sw.server_id ? allItems.find(i => i.id === sw.server_id) : null
+  return {
+    device: sw.device,
+    name: sw.name || '',
+    serverId: sw.server_id || null,
+    serverName: server?.name || null,
+    serverOnline: server ? getStatus(server.id).status === 'online' : false,
+    state: gw?.connected ? (dev?.state || null) : null,
+    power: gw?.connected && typeof dev?.power === 'number' ? dev.power : null,
+    available: !!(gw?.connected && dev && dev.availability !== 'offline'),
+  }
+}
+
+// For a gateway item: connection state and its configured switches
+function gatewayInfo(item, allItems) {
+  if (!isGateway(item)) return null
+  const gw = gateways.get(item.id)
+  return {
+    connected: !!gw?.connected,
+    switches: (item.management.switches || []).map(sw => switchInfo(gw, sw, allItems)),
+  }
+}
+
+// For a server item: the switch that powers it, if a gateway links one
+function findSwitchForServer(serverId, allItems) {
+  for (const item of allItems) {
+    if (!isGateway(item)) continue
+    const sw = (item.management.switches || []).find(s => s.server_id === serverId)
+    if (sw) return { gateway: item, sw }
+  }
+  return null
+}
+
+function powerSwitchInfo(item, allItems) {
+  const found = findSwitchForServer(item.id, allItems)
+  if (!found) return null
+  const info = switchInfo(gateways.get(found.gateway.id), found.sw, allItems)
+  return { gatewayId: found.gateway.id, gatewayName: found.gateway.name, ...info }
+}
+
+// Switch-capable devices a gateway knows (for the edit form)
+function getDevices(gatewayId) {
+  const gw = gateways.get(gatewayId)
+  if (!gw) return { connected: false, devices: [] }
+  const devices = [...gw.devices.values()]
+    .filter(d => d.isSwitch)
+    .map(d => ({ name: d.name, state: d.state || null }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return { connected: gw.connected, devices }
+}
+
+// ─── Switch ──────────────────────────────────────────────────────────────────
+
+function setSwitch(gatewayItem, device, state, timeoutMs = SWITCH_TIMEOUT_MS) {
+  if (!['ON', 'OFF'].includes(state)) return Promise.reject(httpError(`Invalid state "${state}"`, 400))
+  if (!(gatewayItem.management?.switches || []).some(s => s.device === device)) {
+    return Promise.reject(httpError(`Device "${device}" is not configured on this gateway`, 404))
+  }
+  return sendState(gatewayItem.id, device, state, timeoutMs)
+}
+
+// Test toggle from the edit form: any switch the gateway knows (also not yet saved ones), without
+// the shutdown sequence. So it refuses to cut the power of a linked server that is online.
+function testSwitch(gatewayItem, device, state, allItems, timeoutMs = SWITCH_TIMEOUT_MS) {
+  if (!['ON', 'OFF'].includes(state)) return Promise.reject(httpError(`Invalid state "${state}"`, 400))
+  const gw = gateways.get(gatewayItem.id)
+  const configured = (gatewayItem.management?.switches || []).find(s => s.device === device)
+  if (!configured && !gw?.devices.get(device)?.isSwitch) {
+    return Promise.reject(httpError(`"${device}" is not a switch known to this gateway`, 404))
+  }
+  if (state === 'OFF' && configured?.server_id && getStatus(configured.server_id).status === 'online') {
+    const server = allItems.find(i => i.id === configured.server_id)
+    return Promise.reject(httpError(`${server?.name || configured.server_id} is online – use the power button on its card, it shuts the server down first`, 409))
+  }
+  return sendState(gatewayItem.id, device, state, timeoutMs)
+}
+
+function sendState(gatewayId, device, state, timeoutMs) {
+  const gw = gateways.get(gatewayId)
+  if (!gw?.connected || gw.ws?.readyState !== WebSocket.OPEN) {
+    return Promise.reject(httpError('Gateway is not connected', 503))
+  }
+
+  return new Promise((resolve, reject) => {
+    const alreadyThere = gw.devices.get(device)?.state === state
+    const done = (fn, value) => {
+      clearTimeout(timer)
+      gw.waiters.delete(waiter)
+      fn(value)
+    }
+    const waiter = (name, dev) => {
+      if (name === device && dev.state === state) done(resolve, { state })
+    }
+    const timer = setTimeout(() => done(reject, new Error(`No response from "${device}" within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs)
+    gw.waiters.add(waiter)
+    gw.ws.send(JSON.stringify({ topic: `${device}/set`, payload: { state } }), err => {
+      if (err) return done(reject, err)
+      // Zigbee2MQTT does not always echo an unchanged state
+      if (alreadyThere) done(resolve, { state })
+    })
+  })
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+function shutdownCommand(os) {
+  return os === 'windows' ? 'shutdown /s /t 0' : 'sudo shutdown -h now'
+}
+
+// Switch a configured device. Switching off a device that powers an online ssh-server shuts the
+// server down over SSH first and only cuts the power once it is unreachable.
+async function switchPower(gatewayItem, device, on, allItems, opts = {}) {
+  const sw = (gatewayItem.management?.switches || []).find(s => s.device === device)
+  if (!sw) throw httpError(`Device "${device}" is not configured on this gateway`, 404)
+  const label = sw.name || device
+
+  if (on) {
+    await setSwitch(gatewayItem, device, 'ON')
+    return { success: true, output: `${label} switched on` }
+  }
+
+  const server = sw.server_id ? allItems.find(i => i.id === sw.server_id) : null
+  const mgmt = server?.management
+  if (mgmt?.type !== 'ssh-server') {
+    await setSwitch(gatewayItem, device, 'OFF')
+    return { success: true, output: `${label} switched off` }
+  }
+  if (isLocalHost(mgmt.host)) {
+    throw httpError(`"${server.name}" runs the dashboard itself and cannot be switched off from here`, 400)
+  }
+
+  const pollMs = opts.pollMs ?? SHUTDOWN_POLL_MS
+  const shutdownTimeoutMs = opts.shutdownTimeoutMs ?? SHUTDOWN_TIMEOUT_MS
+  const offDelayMs = opts.offDelayMs ?? POWER_OFF_DELAY_MS
+  const port = mgmt.port || 22
+  const isOnline = async () => (await tcpPing(mgmt.host, port, 5000)).status === 'online'
+
+  let shutDown = false
+  if (await isOnline()) {
+    let sshError = null
+    try {
+      const r = await runSshCommand({
+        host: mgmt.host, port, user: mgmt.user, keyPath: mgmt.ssh_key,
+        command: shutdownCommand(mgmt.os), timeoutMs: 8000, commandTimeoutMs: 30000,
+      })
+      // code is null when the connection drops because the server goes down
+      if (r.code != null && r.code !== 0) {
+        throw httpError(`Shutdown of "${server.name}" failed: ${r.stderr || r.stdout || `exit code ${r.code}`} – power left on`, 502)
+      }
+    } catch (err) {
+      if (err.statusCode) throw err
+      sshError = err // the connection may break while the server goes down; the wait below decides
+    }
+
+    const deadline = Date.now() + shutdownTimeoutMs
+    while (await isOnline()) {
+      if (Date.now() >= deadline) {
+        throw httpError(`"${server.name}" is still online after ${Math.round(shutdownTimeoutMs / 1000)}s` +
+          `${sshError ? ` (${sshError.message})` : ''} – power left on`, 504)
+      }
+      await sleep(pollMs)
+    }
+    // SSH stops before the disks are synced and the machine is really off
+    await sleep(offDelayMs)
+    shutDown = true
+  }
+
+  await setSwitch(gatewayItem, device, 'OFF')
+  return { success: true, output: shutDown ? `${server.name} shut down, ${label} switched off` : `${label} switched off` }
+}
+
+module.exports = {
+  syncGateways, startZigbeeSync, stopAll, gatewayInfo, powerSwitchInfo, findSwitchForServer, getDevices,
+  setSwitch, testSwitch, switchPower, wsUrl, shutdownCommand,
+}

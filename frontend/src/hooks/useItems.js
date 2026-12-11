@@ -122,8 +122,8 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
 
   // The backend runs actions as background jobs (start/stop can take minutes):
   // the POST returns 202 with a jobId, then we poll until the job has finished.
-  async function triggerAction(id, action) {
-    const res = await fetch(`api/items/${id}/action/${action}`, {
+  async function runJob(startUrl, id, onAccepted) {
+    const res = await fetch(startUrl, {
       method: 'POST',
       headers: authHeader,
     })
@@ -131,7 +131,7 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
     if (res.status === 403) { onTwoFactorRequired?.(); throw new Error('2FA required') }
     let data = await res.json()
     if (!res.ok || data.success === false) throw new Error(data.error || `Action failed (${res.status})`)
-    startBoostPolling(id)
+    onAccepted?.()
 
     let pollErrors = 0
     while (data.status === 'running') {
@@ -153,6 +153,20 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
 
     if (data.success === false) throw new Error(data.error || 'Action failed')
     return data
+  }
+
+  function triggerAction(id, action) {
+    return runJob(`api/items/${id}/action/${action}`, id, () => startBoostPolling(id))
+  }
+
+  // Zigbee power switch of a gateway item; state 'on' | 'off'. Refreshes all items afterwards,
+  // so the gateway card and the linked server card show the new state.
+  async function setSwitch(gatewayId, device, state) {
+    try {
+      return await runJob(`api/items/${gatewayId}/switches/${encodeURIComponent(device)}/${state}`, gatewayId)
+    } finally {
+      fetchItems()
+    }
   }
 
   // ─── CRUD helpers ────────────────────────────────────────────────────────
@@ -243,5 +257,5 @@ export function useItems(token, onUnauthorized, isOnline = true, onTwoFactorRequ
     await fetchItems()
   }
 
-  return { items, icons, loading, error, refresh, triggerAction, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig }
+  return { items, icons, loading, error, refresh, triggerAction, setSwitch, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig }
 }

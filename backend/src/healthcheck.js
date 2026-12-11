@@ -109,4 +109,4 @@ function startHealthCheckScheduler(intervalMs, timeoutMs) {
 }
 
 module.exports = {
-  USER_AGENT, startHealthCheckScheduler, getStatus, checkItem, checkAndCacheItem, runAllChecks, isSafeUrl }
+  USER_AGENT, startHealthCheckScheduler, getStatus, checkItem, checkAndCacheItem, runAllChecks, isSafeUrl, tcpPing }

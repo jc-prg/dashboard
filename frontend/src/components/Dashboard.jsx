@@ -14,8 +14,9 @@ import SecurityBadge from './SecurityBadge'
 import ComposeView from './ComposeView'
 import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
+import { CATEGORIES as ITEM_CATEGORIES } from '../data/categories'
 
-const CATEGORIES = ['all', 'project', 'server', 'tool']
+const CATEGORIES = ['all', ...ITEM_CATEGORIES]
 
 export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark, toggleDark }) {
   const [category, setCategory] = useState('all')
@@ -48,7 +49,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
 
   const {
     items, icons, loading, error, refresh,
-    triggerAction, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig,
+    triggerAction, setSwitch, createItem, updateItem, deleteItem, reloadIcon, exportConfig, importConfig,
   } = useItems(token, onLogout, isOnline, onTwoFactorRequired)
 
   const availableTags = [...new Set(items.flatMap(i => i.tags ?? []))].sort()
@@ -155,7 +156,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         {!loading && settingsLoaded && iconMode && (
           <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3">
             {filtered.map((item) => (
-              <IconCard key={item.id} item={item} icon={icons[item.id]} onAction={triggerAction} onEdit={openEdit} onDetails={setDetailsItem} onItemDetails={setItemDetailsItem} />
+              <IconCard key={item.id} item={item} icon={icons[item.id]} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onDetails={setDetailsItem} onItemDetails={setItemDetailsItem} />
             ))}
           </div>
         )}
@@ -168,6 +169,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
                 item={item}
                 icon={icons[item.id]}
                 onAction={triggerAction}
+                onSwitch={setSwitch}
                 onEdit={openEdit}
                 onDelete={deleteItem}
                 onDetails={setDetailsItem}
@@ -217,7 +219,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
       )}
 
       {itemDetailsItem && (
-        <ItemDetailsModal item={itemDetailsItem} token={token} onAction={triggerAction} onEdit={openEdit} onClose={() => setItemDetailsItem(null)} />
+        <ItemDetailsModal item={items.find(i => i.id === itemDetailsItem.id) ?? itemDetailsItem} token={token} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onClose={() => setItemDetailsItem(null)} />
       )}
 
       {showCompose && (

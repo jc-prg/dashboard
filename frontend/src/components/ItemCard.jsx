@@ -2,14 +2,17 @@ import StatusBadge from './StatusBadge'
 import ActionButton from './ActionButton'
 import DeleteButton from './DeleteButton'
 import WarningBadge, { WarningList } from './WarningBadge'
+import PowerSwitchButton from './PowerSwitchButton'
+import ZigbeeSwitchList from './ZigbeeSwitchList'
 
 const HEADER_BG = {
   project: 'bg-blue-100 dark:bg-blue-950',
   server: 'bg-purple-100 dark:bg-purple-950',
   tool: 'bg-amber-100 dark:bg-amber-950',
+  'zigbee-gateway': 'bg-teal-100 dark:bg-teal-950',
 }
 
-export default function ItemCard({ item, icon, onAction, onEdit, onDelete, onDetails, onItemDetails }) {
+export default function ItemCard({ item, icon, onAction, onSwitch, onEdit, onDelete, onDetails, onItemDetails }) {
   const headerBg = HEADER_BG[item.category] ?? 'bg-gray-100'
 
   return (
@@ -58,6 +61,8 @@ export default function ItemCard({ item, icon, onAction, onEdit, onDelete, onDet
           <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">{item.description}</p>
         )}
 
+        <ZigbeeSwitchList item={item} onSwitch={onSwitch} />
+
         {/* Tags */}
         {item.tags?.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -99,6 +104,10 @@ export default function ItemCard({ item, icon, onAction, onEdit, onDelete, onDet
           {item.actions?.map((action) => (
             <ActionButton key={action} item={item} action={action} onAction={onAction} />
           ))}
+
+          {item.powerSwitch && (
+            <PowerSwitchButton gatewayId={item.powerSwitch.gatewayId} sw={item.powerSwitch} onSwitch={onSwitch} />
+          )}
 
           {/* Spacer pushes edit/delete to the right */}
           <span className="flex-1" />

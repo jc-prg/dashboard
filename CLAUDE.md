@@ -60,7 +60,8 @@ All items are defined in `config/items.yml`, which is volume-mounted into the ba
 - **`healthcheck.js`** — polls item URLs on a configurable interval and keeps results in an in-memory `statusCache`. Status is attached to every item response.
 - **`actions.js`** — executes remote actions (reboot, restart) over SSH via `ssh.js`.
 - **`routes/items.js`** — CRUD for items. `managementInfo()` strips sensitive fields before returning to the client.
-- **`routes/actions.js`** — triggers SSH actions; passes the full `allItems` list to `executeAction` so ssh-compose items can resolve their server's credentials.
+- **`routes/actions.js`** — triggers SSH actions; passes the full `allItems` list to `executeAction` so ssh-compose items can resolve their server's credentials. Also `POST /:id/switches/:device/on|off` for zigbee switches (same job/polling mechanism).
+- **`zigbee.js`** — Zigbee2MQTT client: one persistent WebSocket per `zigbee-gateway` item (`<url>/api`, `?token=` from `token_file`), reconnect with backoff, state cache fed by `bridge/devices` + device topics (`startZigbeeSync` in `index.js`, resync after item writes). `switchPower()`: switching off a plug linked to an online ssh-server runs `sudo shutdown -h now` (windows: `shutdown /s /t 0`) over SSH, waits until the SSH port is closed (`ZIGBEE_SHUTDOWN_TIMEOUT_MS`, default 180 s, else power stays on), waits `ZIGBEE_POWER_OFF_DELAY_S` (15 s), then sends `<device>/set {state:OFF}`. Refuses servers that are the local host.
 
 ### Security logging (`seclog/`)
 
@@ -104,10 +105,11 @@ down (so `apiLimiter` is not hit). Frontend: `SecurityView.jsx` (tabs, hash deep
 
 ### Management types
 
-Two types, stored in `management:` block of each item in the YAML:
+Three types, stored in `management:` block of each item in the YAML:
 
 - **`ssh-server`** — stores `host`, `port`, `user`, `ssh_key` directly. Used for server items. Action: `reboot`.
 - **`ssh-compose`** — stores `server_id` (reference to an `ssh-server` item), `compose_dir`, and optionally `compose_service`. SSH credentials are resolved at runtime from the referenced server. Action: `restart`.
+- **`zigbee-gateway`** — only with category `zigbee-gateway`; the item `url` is the Zigbee2MQTT frontend. Stores optional `token_file` (under `config/secrets/`) and `switches: [{device, name?, server_id?}]` (`device` = Zigbee2MQTT friendly name, `server_id` = ssh-server item, each server linked by at most one switch). No generic actions: the gateway card lists the switches, a linked server card gets a power button (`item.zigbee` / `item.powerSwitch` in the item response). Deleting a server (or making it non-ssh-server) unlinks its switch.
 
 ### Frontend (`frontend/src/`)
 
@@ -126,7 +128,10 @@ All endpoints require Basic auth. Prefix: `/api`
 - `PUT /api/items/:id` — update item
 - `DELETE /api/items/:id` — delete item
 - `GET /api/items/:id/status` — poll single item status
-- `POST /api/items/:id/action/:action` — trigger SSH action
+- `POST /api/items/:id/action/:action` — trigger SSH action (202 + job, poll `GET /api/items/:id/action-jobs/:jobId`)
+- `POST /api/items/:id/switches/:device/on|off` — zigbee power switch of a gateway item (job like actions)
+- `GET /api/items/:id/zigbee/devices` — switch-capable devices of a gateway (edit form suggestions)
+- `POST /api/items/:id/zigbee/devices/:device/on|off` — test toggle in the edit form (any switch the gateway knows, no shutdown sequence; refuses OFF while a linked server is online)
 - `GET /api/auth/check` — validate credentials
 - `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve — single or bulk `POST /alerts/ack|resolve {ids, note}`, ip, sources, f2b, settings GET/PUT, test-alert)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`

@@ -1,0 +1,213 @@
+'use strict'
+
+jest.mock('../config')
+jest.mock('../healthcheck', () => ({ isSafeUrl: () => true, tcpPing: jest.fn(), getStatus: () => ({ status: 'online' }) }))
+jest.mock('../ssh', () => ({ runSshCommand: jest.fn() }))
+jest.mock('../localExec', () => ({ isLocalHost: jest.fn(() => false) }))
+
+const { WebSocketServer } = require('ws')
+const { tcpPing } = require('../healthcheck')
+const { runSshCommand } = require('../ssh')
+const { isLocalHost } = require('../localExec')
+const zigbee = require('../zigbee')
+
+const DEVICES = [
+  { friendly_name: 'Coordinator', type: 'Coordinator' },
+  { friendly_name: 'Plug1', type: 'Router', definition: { exposes: [{ type: 'switch', features: [{ name: 'state', property: 'state' }] }, { type: 'numeric', name: 'power' }] } },
+  { friendly_name: 'Plug2', type: 'Router', definition: { exposes: [{ type: 'switch', features: [] }] } },
+  { friendly_name: 'Sensor1', type: 'EndDevice', definition: { exposes: [{ type: 'numeric', name: 'temperature' }] } },
+]
+
+let wss, port, sent, echo, state
+const server = { id: 'nas', name: 'NAS', management: { type: 'ssh-server', host: '10.0.0.5', port: 22, user: 'u', ssh_key: '/k', os: 'linux' } }
+let gw
+
+function waitFor(cond, ms = 2000) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now()
+    const tick = () => {
+      if (cond()) return resolve()
+      if (Date.now() - start > ms) return reject(new Error('timeout waiting'))
+      setTimeout(tick, 10)
+    }
+    tick()
+  })
+}
+
+beforeAll(async () => {
+  jest.spyOn(console, 'log').mockImplementation(() => {})
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  wss = new WebSocketServer({ port: 0 })
+  await new Promise(r => wss.on('listening', r))
+  port = wss.address().port
+  wss.on('connection', ws => {
+    ws.send(JSON.stringify({ topic: 'bridge/info', payload: { version: '2.6.3' } }))
+    ws.send(JSON.stringify({ topic: 'bridge/devices', payload: DEVICES }))
+    for (const [name, s] of Object.entries(state)) ws.send(JSON.stringify({ topic: name, payload: { state: s, power: 12.5 } }))
+    ws.on('message', data => {
+      const msg = JSON.parse(data)
+      sent.push(msg)
+      const name = msg.topic.replace(/\/set$/, '')
+      if (echo && state[name] !== msg.payload.state) {
+        state[name] = msg.payload.state
+        ws.send(JSON.stringify({ topic: name, payload: { state: msg.payload.state, power: 0 } }))
+      }
+    })
+  })
+})
+
+afterAll(async () => {
+  zigbee.stopAll()
+  for (const c of wss.clients) c.terminate()
+  await new Promise(r => wss.close(r))
+})
+
+beforeEach(async () => {
+  zigbee.stopAll()
+  sent = []
+  echo = true
+  state = { Plug1: 'ON', Plug2: 'OFF' }
+  tcpPing.mockReset()
+  runSshCommand.mockReset()
+  isLocalHost.mockReturnValue(false)
+  gw = {
+    id: 'zb', name: 'Zigbee', category: 'zigbee-gateway', url: `http://localhost:${port}/`,
+    management: { type: 'zigbee-gateway', switches: [{ device: 'Plug1', name: 'NAS plug', server_id: 'nas' }, { device: 'Plug2' }] },
+  }
+  zigbee.syncGateways([gw, server])
+  await waitFor(() => zigbee.gatewayInfo(gw, [gw, server]).switches[0].state === 'ON')
+})
+
+describe('wsUrl', () => {
+  it('maps http(s) to ws(s) and appends /api', () => {
+    expect(zigbee.wsUrl({ url: 'http://10.0.0.2:8181/', management: {} })).toBe('ws://10.0.0.2:8181/api')
+    expect(zigbee.wsUrl({ url: 'https://z.example/z2m', management: {} })).toBe('wss://z.example/z2m/api')
+  })
+})
+
+describe('state cache', () => {
+  it('reports switch states, power and server links', () => {
+    const info = zigbee.gatewayInfo(gw, [gw, server])
+    expect(info.connected).toBe(true)
+    expect(info.switches[0]).toEqual({ device: 'Plug1', name: 'NAS plug', serverId: 'nas', serverName: 'NAS', serverOnline: true, state: 'ON', power: 12.5, available: true })
+    expect(zigbee.powerSwitchInfo(server, [gw, server])).toMatchObject({ gatewayId: 'zb', device: 'Plug1', state: 'ON' })
+    expect(zigbee.powerSwitchInfo(gw, [gw, server])).toBeNull()
+  })
+
+  it('lists only switch-capable devices', () => {
+    expect(zigbee.getDevices('zb').devices.map(d => d.name)).toEqual(['Plug1', 'Plug2'])
+  })
+
+  it('disconnects removed gateways', () => {
+    zigbee.syncGateways([server])
+    expect(zigbee.gatewayInfo(gw, [gw]).connected).toBe(false)
+  })
+})
+
+describe('setSwitch', () => {
+  it('sends <device>/set and resolves on the state echo', async () => {
+    await zigbee.setSwitch(gw, 'Plug2', 'ON')
+    expect(sent).toEqual([{ topic: 'Plug2/set', payload: { state: 'ON' } }])
+    expect(zigbee.gatewayInfo(gw, [gw]).switches[1].state).toBe('ON')
+  })
+
+  it('resolves right away when the device already has the state', async () => {
+    echo = false
+    await expect(zigbee.setSwitch(gw, 'Plug1', 'ON', 200)).resolves.toEqual({ state: 'ON' })
+  })
+
+  it('times out without an echo', async () => {
+    echo = false
+    await expect(zigbee.setSwitch(gw, 'Plug2', 'ON', 100)).rejects.toThrow(/No response/)
+  })
+
+  it('refuses devices that are not configured', async () => {
+    await expect(zigbee.setSwitch(gw, 'Sensor1', 'ON')).rejects.toMatchObject({ statusCode: 404 })
+    expect(sent).toEqual([])
+  })
+})
+
+describe('switchPower', () => {
+  const fast = { pollMs: 1, shutdownTimeoutMs: 200, offDelayMs: 0 }
+  const all = () => [gw, server]
+
+  it('switches on without touching the server', async () => {
+    state.Plug1 = 'OFF'
+    zigbee.syncGateways([])
+    zigbee.syncGateways(all())
+    await waitFor(() => zigbee.gatewayInfo(gw, all()).switches[0].state === 'OFF')
+    await expect(zigbee.switchPower(gw, 'Plug1', true, all(), fast)).resolves.toMatchObject({ success: true })
+    expect(runSshCommand).not.toHaveBeenCalled()
+  })
+
+  it('switches off directly when the linked server is offline', async () => {
+    tcpPing.mockResolvedValue({ status: 'offline' })
+    await zigbee.switchPower(gw, 'Plug1', false, all(), fast)
+    expect(runSshCommand).not.toHaveBeenCalled()
+    expect(sent).toEqual([{ topic: 'Plug1/set', payload: { state: 'OFF' } }])
+  })
+
+  it('shuts an online server down first and cuts power once it is offline', async () => {
+    tcpPing
+      .mockResolvedValueOnce({ status: 'online' })   // before shutdown
+      .mockResolvedValueOnce({ status: 'online' })   // still going down
+      .mockResolvedValue({ status: 'offline' })
+    runSshCommand.mockResolvedValue({ code: null, stdout: '', stderr: '' })
+    const result = await zigbee.switchPower(gw, 'Plug1', false, all(), fast)
+    expect(runSshCommand).toHaveBeenCalledWith(expect.objectContaining({ host: '10.0.0.5', command: 'sudo shutdown -h now' }))
+    expect(result.output).toMatch(/NAS shut down/)
+    expect(sent).toEqual([{ topic: 'Plug1/set', payload: { state: 'OFF' } }])
+  })
+
+  it('tolerates a dropped SSH connection while the server goes down', async () => {
+    tcpPing.mockResolvedValueOnce({ status: 'online' }).mockResolvedValue({ status: 'offline' })
+    runSshCommand.mockRejectedValue(new Error('read ECONNRESET'))
+    await expect(zigbee.switchPower(gw, 'Plug1', false, all(), fast)).resolves.toMatchObject({ success: true })
+  })
+
+  it('keeps the power on when the shutdown command fails', async () => {
+    tcpPing.mockResolvedValue({ status: 'online' })
+    runSshCommand.mockResolvedValue({ code: 1, stdout: '', stderr: 'sudo: a password is required' })
+    await expect(zigbee.switchPower(gw, 'Plug1', false, all(), fast)).rejects.toThrow(/password is required.*power left on/)
+    expect(sent).toEqual([])
+  })
+
+  it('keeps the power on when the server stays online', async () => {
+    tcpPing.mockResolvedValue({ status: 'online' })
+    runSshCommand.mockResolvedValue({ code: 0, stdout: '', stderr: '' })
+    await expect(zigbee.switchPower(gw, 'Plug1', false, all(), fast)).rejects.toThrow(/still online.*power left on/)
+    expect(sent).toEqual([])
+  })
+
+  it('refuses to switch off the server running the dashboard', async () => {
+    isLocalHost.mockReturnValue(true)
+    await expect(zigbee.switchPower(gw, 'Plug1', false, all(), fast)).rejects.toMatchObject({ statusCode: 400 })
+    expect(sent).toEqual([])
+  })
+
+  it('uses the windows shutdown command for windows servers', () => {
+    expect(zigbee.shutdownCommand('windows')).toBe('shutdown /s /t 0')
+  })
+})
+
+describe('testSwitch', () => {
+  const { getStatus } = require('../healthcheck')
+
+  it('switches a known but not configured device', async () => {
+    await zigbee.testSwitch(gw, 'Plug2', 'ON', [gw, server])
+    gw.management.switches = [gw.management.switches[0]]
+    await expect(zigbee.testSwitch(gw, 'Plug2', 'OFF', [gw, server])).resolves.toEqual({ state: 'OFF' })
+    expect(sent.map(m => m.topic)).toEqual(['Plug2/set', 'Plug2/set'])
+  })
+
+  it('refuses unknown or non-switch devices', async () => {
+    await expect(zigbee.testSwitch(gw, 'Sensor1', 'ON', [gw])).rejects.toMatchObject({ statusCode: 404 })
+    await expect(zigbee.testSwitch(gw, 'Nope', 'ON', [gw])).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('refuses to cut the power of a linked server that is online', async () => {
+    await expect(zigbee.testSwitch(gw, 'Plug1', 'OFF', [gw, server])).rejects.toMatchObject({ statusCode: 409 })
+    expect(sent).toEqual([])
+    expect(getStatus('nas').status).toBe('online')
+  })
+})

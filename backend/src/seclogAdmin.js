@@ -6,6 +6,10 @@
 // Names (item id, action) go into data, never into msg.
 const { secEvent } = require('./seclog')
 
+function safeDecode(s) {
+  try { return decodeURIComponent(s) } catch { return s }
+}
+
 const ROUTES = [
   // [method, path regex, msg, severity, data(match) ]
   ['POST', /\/api\/items$/, 'item created', 'low', () => ({})],
@@ -14,6 +18,10 @@ const ROUTES = [
   ['POST', /\/api\/items\/import$/, 'configuration imported (all items replaced)', 'medium', () => ({})],
   ['GET', /\/api\/items\/export$/, 'configuration exported', 'medium', () => ({})],
   ['POST', /\/api\/items\/([\w-]+)\/action\/(\w+)$/, 'remote action started', 'medium', m => ({ item: m[1], action: m[2] })],
+  ['POST', /\/api\/items\/([\w-]+)\/switches\/([^/]+)\/(on|off)$/, 'power switch toggled', 'medium',
+    m => ({ item: m[1], device: safeDecode(m[2]), state: m[3] })],
+  ['POST', /\/api\/items\/([\w-]+)\/zigbee\/devices\/([^/]+)\/(on|off)$/, 'power switch tested', 'medium',
+    m => ({ item: m[1], device: safeDecode(m[2]), state: m[3] })],
   ['PUT', /\/api\/settings$/, 'ui settings changed', 'info', () => ({})],
 ]
 

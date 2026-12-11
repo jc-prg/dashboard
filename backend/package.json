@@ -16,7 +16,8 @@
     "express-rate-limit": "^8.6.1",
     "js-yaml": "^4.1.0",
     "nodemailer": "^9.0.3",
-    "ssh2": "^1.15.0"
+    "ssh2": "^1.15.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "jest": "^29.7.0",

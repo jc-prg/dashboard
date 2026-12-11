@@ -1,6 +1,7 @@
 import StatusBadge from './StatusBadge'
 import ActionButton from './ActionButton'
 import WarningBadge from './WarningBadge'
+import PowerSwitchButton from './PowerSwitchButton'
 
 // Tile background: subtle category tint — near white in light mode, near black in dark mode
 // (950 at half opacity blends with the gray-900 page background)
@@ -8,6 +9,7 @@ const TILE_BG = {
   project: 'bg-blue-50 dark:bg-blue-950/50',
   server: 'bg-purple-50 dark:bg-purple-950/50',
   tool: 'bg-amber-50 dark:bg-amber-950/50',
+  'zigbee-gateway': 'bg-teal-50 dark:bg-teal-950/50',
 }
 
 // Fallback when an item has neither emoji nor favicon: first letter in the category color.
@@ -16,6 +18,7 @@ const FALLBACK_BG = {
   project: 'bg-white/70 text-blue-700 dark:bg-gray-900/40 dark:text-blue-300',
   server: 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
   tool: 'bg-white/70 text-amber-700 dark:bg-gray-900/40 dark:text-amber-300',
+  'zigbee-gateway': 'bg-white/70 text-teal-700 dark:bg-gray-900/40 dark:text-teal-300',
 }
 
 const STATUS_LABEL = {
@@ -53,7 +56,7 @@ const BUTTON_CLASS = 'border border-gray-300 dark:border-gray-600 rounded p-1 te
 
 const ICON_LINK_CLASS = 'h-16 mb-2 flex items-center justify-center'
 
-export default function IconCard({ item, icon, onAction, onEdit, onDetails, onItemDetails }) {
+export default function IconCard({ item, icon, onAction, onSwitch, onEdit, onDetails, onItemDetails }) {
   const iconBlock = <BigIcon item={item} icon={icon} />
   const hasServerDetails = item.managementInfo?.type === 'ssh-server'
 
@@ -98,6 +101,9 @@ export default function IconCard({ item, icon, onAction, onEdit, onDetails, onIt
         {item.actions?.map((action) => (
           <ActionButton key={action} item={item} action={action} onAction={onAction} />
         ))}
+        {item.powerSwitch && (
+          <PowerSwitchButton gatewayId={item.powerSwitch.gatewayId} sw={item.powerSwitch} onSwitch={onSwitch} />
+        )}
         <button onClick={() => onEdit(item)} title="Edit item" className={BUTTON_CLASS}>
           <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 20h9" />

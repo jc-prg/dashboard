@@ -8,6 +8,8 @@ const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 const MANAGEMENT_ACTIONS = {
   'ssh-server': ['reboot'],
   'ssh-compose': ['start', 'stop', 'restart'],
+  // switches are toggled through POST /api/items/:id/switches/:device/:state, not generic actions
+  'zigbee-gateway': [],
 }
 
 function loadConfig() {
@@ -26,7 +28,16 @@ function loadConfig() {
       if (!allowed.includes(mgmt.type)) {
         throw new Error(`Item "${item.id}" unknown management.type: "${mgmt.type}". Must be one of: ${allowed.join(', ')}`)
       }
-      if (mgmt.type === 'ssh-compose') {
+      if (mgmt.type === 'zigbee-gateway') {
+        if (item.category !== 'zigbee-gateway') throw new Error(`Item "${item.id}" zigbee-gateway management requires category zigbee-gateway`)
+        if (mgmt.switches != null && !Array.isArray(mgmt.switches)) throw new Error(`Item "${item.id}" management.switches must be a list`)
+        const devices = new Set()
+        for (const sw of mgmt.switches || []) {
+          if (!sw?.device) throw new Error(`Item "${item.id}" has a switch without device`)
+          if (devices.has(sw.device)) throw new Error(`Item "${item.id}" lists switch "${sw.device}" twice`)
+          devices.add(sw.device)
+        }
+      } else if (mgmt.type === 'ssh-compose') {
         if (!mgmt.server_id) throw new Error(`Item "${item.id}" ssh-compose management missing required field: server_id`)
         if (!mgmt.compose_dir) throw new Error(`Item "${item.id}" ssh-compose management missing required field: compose_dir`)
       } else {
@@ -68,6 +79,23 @@ function loadConfig() {
       if (server.management?.type !== 'ssh-server') {
         throw new Error(`Item "${item.id}" references "${item.management.server_id}" which does not have ssh-server management`)
       }
+    }
+  }
+
+  // Validate zigbee switch -> server cross-references; a server is powered by at most one switch
+  const powered = new Map()
+  for (const item of mapped) {
+    if (item.management?.type !== 'zigbee-gateway') continue
+    for (const sw of item.management.switches || []) {
+      if (!sw.server_id) continue
+      const server = mapped.find(i => i.id === sw.server_id)
+      if (!server || server.management?.type !== 'ssh-server') {
+        throw new Error(`Item "${item.id}" switch "${sw.device}" references "${sw.server_id}" which is not an ssh-server item`)
+      }
+      if (powered.has(sw.server_id)) {
+        throw new Error(`Server "${sw.server_id}" is linked to more than one switch ("${powered.get(sw.server_id)}", "${sw.device}")`)
+      }
+      powered.set(sw.server_id, sw.device)
     }
   }
 

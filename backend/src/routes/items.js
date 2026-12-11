@@ -9,6 +9,7 @@ const { append } = require('../auditLog')
 const { getServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, refreshDetails, DEFAULT_CHECK_INTERVAL_S } = require('../serverDetails')
 const { getIcon, reloadIcon, previewIcon, pruneIcons } = require('../icons')
 const { getSecurityWarnings } = require('../securityAlerts')
+const { gatewayInfo, powerSwitchInfo, getDevices, syncGateways, testSwitch } = require('../zigbee')
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -22,6 +23,13 @@ const router = Router()
 // Expose management fields for the edit form, split by type.
 function managementInfo(mgmt) {
   if (!mgmt) return null
+  if (mgmt.type === 'zigbee-gateway') {
+    return {
+      type: mgmt.type,
+      tokenFile: mgmt.token_file ? mgmt.token_file.replace(SECRETS_PREFIX, '') : '',
+      switches: (mgmt.switches || []).map(sw => ({ device: sw.device, name: sw.name || '', serverId: sw.server_id || '' })),
+    }
+  }
   if (mgmt.type === 'ssh-compose') {
     return {
       type: mgmt.type,
@@ -47,7 +55,16 @@ function managementInfo(mgmt) {
   }
 }
 
-function toResponse(item) {
+// Connect/disconnect zigbee gateways right after a config change (not only on the next sync tick)
+function resyncGateways() {
+  try { syncGateways(loadConfig()) } catch {}
+}
+
+function safeLoadConfig() {
+  try { return loadConfig() } catch { return [] }
+}
+
+function toResponse(item, allItems = safeLoadConfig()) {
   const s = getStatus(item.id)
   // If this is an ssh-compose item and its referenced server is offline, mark as srv-off
   let status = s.status
@@ -76,6 +93,8 @@ function toResponse(item) {
     latencyMs: s.latencyMs,
     checkedAt: s.checkedAt,
     warnings: [...getWarnings(item), ...getSecurityWarnings(item)],
+    zigbee: gatewayInfo(item, allItems),
+    powerSwitch: powerSwitchInfo(item, allItems),
   }
 }
 
@@ -112,6 +131,7 @@ router.post('/import', (req, res) => {
     const { items } = req.body
     if (!Array.isArray(items)) return res.status(400).json({ error: 'Expected { items: [...] }' })
     importConfig(items)
+    resyncGateways()
     append({ type: 'import', itemId: null, itemName: `${items.length} items`, success: true })
     res.json({ ok: true, count: items.length })
   } catch (err) {
@@ -124,7 +144,8 @@ router.post('/import', (req, res) => {
 
 router.get('/', (req, res) => {
   try {
-    res.json(loadConfig().map(toResponse))
+    const items = loadConfig()
+    res.json(items.map(item => toResponse(item, items)))
   } catch (err) {
     res.status(500).json({ error: `Config error: ${err.message}` })
   }
@@ -191,6 +212,47 @@ router.post('/:id/check', async (req, res) => {
   }
 })
 
+// Switch-capable devices the zigbee gateway knows (for the edit form)
+router.get('/:id/zigbee/devices', (req, res) => {
+  try {
+    const item = loadConfig().find(i => i.id === req.params.id)
+    if (!item) return res.status(404).json({ error: 'Item not found' })
+    if (item.management?.type !== 'zigbee-gateway') {
+      return res.status(400).json({ error: 'Devices are only available for zigbee-gateway items' })
+    }
+    res.json(getDevices(item.id))
+  } catch (err) {
+    res.status(500).json({ error: sanitizeError(err.message) })
+  }
+})
+
+// Test toggle from the edit form (also for switches not saved yet) → { state }
+router.post('/:id/zigbee/devices/:device/:state', async (req, res) => {
+  const { id, device, state } = req.params
+  if (!['on', 'off'].includes(state)) return res.status(400).json({ error: `Unknown state "${state}"` })
+  let item, allItems
+  try {
+    allItems = loadConfig()
+    item = allItems.find(i => i.id === id)
+  } catch (err) {
+    return res.status(500).json({ error: `Config error: ${err.message}` })
+  }
+  if (!item) return res.status(404).json({ error: 'Item not found' })
+  if (item.management?.type !== 'zigbee-gateway') {
+    return res.status(400).json({ error: 'Switches are only available for zigbee-gateway items' })
+  }
+  const action = `power-${state} (test)`
+  try {
+    const result = await testSwitch(item, device, state.toUpperCase(), allItems)
+    append({ type: 'action', itemId: id, itemName: `${item.name} / ${device}`, action, success: true })
+    res.json(result)
+  } catch (err) {
+    const error = sanitizeError(err.message)
+    append({ type: 'action', itemId: id, itemName: `${item.name} / ${device}`, action, success: false, error })
+    res.status(err.statusCode || 502).json({ error })
+  }
+})
+
 router.get('/:id/details', async (req, res) => {
   try {
     const item = loadConfig().find(i => i.id === req.params.id)
@@ -227,6 +289,7 @@ router.get('/:id/storage', async (req, res) => {
 router.post('/', (req, res) => {
   try {
     const raw = addItem(req.body)
+    resyncGateways()
     if (needsWarningPoll(raw)) refreshDetails(raw)
     const item = enrichRaw(raw)
     res.locals.createdId = item.id      // for the security log (seclogAdmin.js)
@@ -241,6 +304,7 @@ router.post('/', (req, res) => {
 router.put('/:id', (req, res) => {
   try {
     const raw = updateItem(req.params.id, req.body)
+    resyncGateways()
     if (needsWarningPoll(raw)) refreshDetails(raw)
     const item = enrichRaw(raw)
     append({ type: 'update', itemId: item.id, itemName: item.name, success: true })
@@ -256,6 +320,7 @@ router.delete('/:id', (req, res) => {
     // Load name before deleting
     const existing = loadConfig().find(i => i.id === req.params.id)
     deleteItem(req.params.id)
+    resyncGateways()
     append({ type: 'delete', itemId: req.params.id, itemName: existing ? existing.name : req.params.id, success: true })
     res.json({ ok: true })
   } catch (err) {

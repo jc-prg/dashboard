@@ -68,3 +68,45 @@ describe('POST /:id/action/:action', () => {
     expect(res.status).toBe(404)
   })
 })
+
+describe('POST /:id/switches/:device/:state', () => {
+  const zigbee = require('../zigbee')
+  const gw = { id: 'zb', name: 'Zigbee', management: { type: 'zigbee-gateway', switches: [{ device: 'Plug 1', server_id: 'srv' }] } }
+
+  beforeEach(() => {
+    loadConfig.mockReturnValue([server, app, gw])
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  async function waitForZbJob(jobId) {
+    for (let i = 0; i < 50; i++) {
+      const res = await request(api).get(`/api/items/zb/action-jobs/${jobId}`)
+      if (res.body.status !== 'running') return res
+      await new Promise(r => setTimeout(r, 10))
+    }
+    throw new Error('job did not finish')
+  }
+
+  it('starts a power job for a configured switch', async () => {
+    const spy = jest.spyOn(zigbee, 'switchPower').mockResolvedValue({ success: true, output: 'Plug 1 switched off' })
+    const res = await request(api).post('/api/items/zb/switches/Plug%201/off')
+    expect(res.status).toBe(202)
+    expect(res.body).toMatchObject({ id: 'zb', action: 'power-off', status: 'running' })
+    const done = await waitForZbJob(res.body.jobId)
+    expect(done.body).toMatchObject({ success: true, output: 'Plug 1 switched off' })
+    expect(spy).toHaveBeenCalledWith(gw, 'Plug 1', false, expect.any(Array))
+  })
+
+  it('reports failures through the job', async () => {
+    jest.spyOn(zigbee, 'switchPower').mockRejectedValue(new Error('Gateway is not connected'))
+    const res = await request(api).post('/api/items/zb/switches/Plug%201/on')
+    const done = await waitForZbJob(res.body.jobId)
+    expect(done.body).toMatchObject({ success: false, error: 'Gateway is not connected' })
+  })
+
+  it('rejects unknown states, unknown switches and non-gateway items', async () => {
+    expect((await request(api).post('/api/items/zb/switches/Plug%201/toggle')).status).toBe(400)
+    expect((await request(api).post('/api/items/zb/switches/Other/on')).status).toBe(404)
+    expect((await request(api).post('/api/items/srv/switches/Plug%201/on')).status).toBe(400)
+  })
+})

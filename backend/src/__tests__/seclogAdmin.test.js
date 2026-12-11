@@ -72,3 +72,13 @@ describe('admin.change', () => {
     expect(events()).toEqual([])
   })
 })
+
+describe('power switch route', () => {
+  const { adminEventFor } = require('../seclogAdmin')
+  it('logs switch toggles with item, device and state', () => {
+    expect(adminEventFor('POST', '/api/items/zb/switches/Plug%201/off')).toEqual({
+      msg: 'power switch toggled', severity: 'medium', data: { item: 'zb', device: 'Plug 1', state: 'off' },
+    })
+    expect(adminEventFor('POST', '/api/items/zb/switches/%E0%A4%A/on').data.device).toBe('%E0%A4%A')
+  })
+})
