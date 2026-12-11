@@ -29,11 +29,19 @@ function buildMacosCommand() {
   return [
     'echo "DISTRO:$(sw_vers -productName) $(sw_vers -productVersion)"',
     'echo "KERNEL:$(uname -r)"',
-    // Real disks only (/dev/…), POSIX format in KiB; mount points may contain spaces ($6..NF).
-    // APFS system volumes under /System/Volumes are skipped, except Data (user data).
+    // Usage per disk, not per mount point: real disks only (/dev/…), POSIX format in KiB; mount
+    // points may contain spaces ($6..NF). Volumes are grouped by their disk (/dev/disk3s1s1 → disk3).
+    // APFS volumes of one container all report the container's size and free space, so volumes
+    // with the same free space count once; other partitions of the disk are added up.
+    // Used = size - free (all volumes, snapshots etc.). A disk is named after / if it holds it,
+    // otherwise after its first mount point outside /System/Volumes (/Volumes/<name> for external
+    // ones); disks with only system volumes there (e.g. the iBoot container on Apple Silicon) are skipped.
     // Sizes are formatted like `df -h` on Linux (e.g. 20G, 1.5T).
     "df -kP | awk 'function h(k){u=\"KMGTP\";i=1;while(k>=1024&&i<5){k/=1024;i++};return sprintf((k<10&&i>1)?\"%.1f%s\":\"%.0f%s\",k,substr(u,i,1))} " +
-      "NR>1 && $1 ~ /^\\/dev\\// {m=$6;for(i=7;i<=NF;i++)m=m\" \"$i; if(m ~ /^\\/System\\/Volumes\\// && m != \"/System/Volumes/Data\")next; printf \"STORAGE:%s=%s|%s|%s\\n\",m,$5,h($3),h($2)}'",
+      "NR>1 && $1 ~ /^\\/dev\\/disk/ {m=$6;for(i=7;i<=NF;i++)m=m\" \"$i; d=$1;sub(/s[0-9].*$/,\"\",d); " +
+      "if(!(d in tot))o[++n]=d; if(m !~ /^\\/System\\/Volumes\\// && (!(d in name) || m == \"/\"))name[d]=m; " +
+      "if(!((d SUBSEP $4) in seen)){seen[d,$4]=1;tot[d]+=$2;used[d]+=$2-$4}} " +
+      "END{for(j=1;j<=n;j++){d=o[j];if(!(d in name))continue;t=tot[d];p=(t>0)?int((used[d]*100+t-1)/t):0;printf \"STORAGE:%s=%d%%|%s|%s\\n\",name[d],p,h(used[d]),h(t)}}'",
     // Two top samples one second apart; the second reflects current usage ("CPU usage: x% user, y% sys, z% idle")
     "top -l 2 -n 0 -s 1 | awk '/^CPU usage/{v=$7} END{gsub(/%/,\"\",v); printf \"CPU:%.1f\\n\",(v==\"\")?0:100-v}'",
     // Used = total - (free + inactive + speculative pages), comparable to MemAvailable on Linux

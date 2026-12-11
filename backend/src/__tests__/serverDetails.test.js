@@ -244,6 +244,45 @@ describe('operating systems', () => {
     expect(mac).not.toContain('/proc/')
   })
 
+  it('reports macOS storage per disk, not per mount point', () => {
+    const fs = require('fs')
+    const os = require('os')
+    const path = require('path')
+    const { execFileSync } = require('child_process')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-df-'))
+    try {
+      fs.writeFileSync(path.join(dir, 'df'), [
+        '#!/bin/sh',
+        "cat <<'X'",
+        'Filesystem     1024-blocks      Used Available Capacity  Mounted on',
+        '/dev/disk3s1s1   482797652  10456232 230145024     5%    /',
+        'devfs                  204       204         0   100%    /dev',
+        '/dev/disk3s6     482797652   2097172 230145024     1%    /System/Volumes/VM',
+        '/dev/disk1s2        512000      6248    490960     2%    /System/Volumes/xarts',
+        '/dev/disk3s5     482797652 232134560 230145024    51%    /System/Volumes/Data',
+        'map auto_home            0         0         0   100%    /System/Volumes/Data/home',
+        '/dev/disk5s1    1953309696 523313152 1429996544    27%    /Volumes/My Disk',
+        '/dev/disk5s2     100000000  50000000  50000000    50%    /Volumes/Other',
+        'X',
+        '',
+      ].join('\n'), { mode: 0o755 })
+      const cmd = buildServerCommand('macos')
+      const dfCmd = cmd.slice(cmd.indexOf('df -kP'), cmd.indexOf('; top -l'))
+      const out = execFileSync('sh', ['-c', dfCmd], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, LC_ALL: 'C' },
+      }).toString()
+      expect(parseOutput(out).storageList).toEqual([
+        // APFS container disk3: all volumes share size and free space → counted once
+        { mount: '/', value: '53%|241G|460G' },
+        // disk1 has only /System/Volumes mounts (iBoot container) → skipped
+        // disk5: two partitions → added up, named after the first mount point
+        { mount: '/Volumes/My Disk', value: '28%|547G|1.9T' },
+      ])
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('measures macOS paths with BSD du', () => {
     expect(buildPathUsageCommand(['/Users/me/data'], 'macos')).toContain(`du -kL -d 1 -- '/Users/me/data'`)
   })
