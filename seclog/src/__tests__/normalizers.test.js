@@ -85,6 +85,20 @@ describe('journal', () => {
     expect(e).toMatchObject({ event: 'fw.unexpected_port', severity: 'high', src_ip: '203.0.113.50', data: { dport: 21, proto: 'tcp' } })
     expect(n(journal('kernel', 'br-1234: port 1(veth) entered forwarding state'), ctx).event).toBeNull()
   })
+  it('FW-WATCH keeps source port and TCP flags; a non-SYN packet is marked as no connection attempt', () => {
+    const syn = n(journal('kernel', 'FW-WATCH IN=eth0 OUT= MAC=aa SRC=203.0.113.50 DST=192.168.1.41 LEN=60 TOS=0x00 PREC=0x00 TTL=50 ID=1 DF PROTO=TCP SPT=40000 DPT=21 WINDOW=64240 RES=0x00 SYN URGP=0'), ctx).event
+    expect(syn.data).toEqual({ dport: 21, sport: 40000, proto: 'tcp', in: 'eth0', dst: '192.168.1.41', flags: ['SYN'], syn: true })
+    expect(syn.msg).toBe('new tcp connection to port 21 from port 40000')
+
+    // late FIN of an outgoing IMAPS connection to imap.strato.de (the alert that led to this)
+    const late = n(journal('kernel', 'FW-WATCH IN=eth0 OUT= MAC=aa SRC=81.169.145.103 DST=192.168.1.41 LEN=52 TOS=0x00 PREC=0x00 TTL=56 ID=0 DF PROTO=TCP SPT=993 DPT=60220 WINDOW=501 RES=0x00 ACK FIN URGP=0'), ctx).event
+    expect(late.data).toMatchObject({ dport: 60220, sport: 993, flags: ['ACK', 'FIN'], syn: false })
+    expect(late.msg).toBe('tcp packet (ACK FIN) to port 60220 from port 993 – no connection attempt, likely a late reply to an outgoing connection')
+
+    // udp has no flags; the DF (don't fragment) word is not mistaken for a flag
+    const udp = n(journal('kernel', 'FW-WATCH IN=eth0 OUT= MAC=aa SRC=203.0.113.50 DST=192.168.1.41 LEN=40 DF PROTO=UDP SPT=5000 DPT=1900 LEN=20'), ctx).event
+    expect(udp.data).toEqual({ dport: 1900, sport: 5000, proto: 'udp', in: 'eth0', dst: '192.168.1.41' })
+  })
 
   it('heartbeat counts as liveness only, byte-array messages are decoded', () => {
     expect(n(journal('seclog-heartbeat', 'seclog heartbeat: fail2ban ok, 4 jails'), ctx)).toEqual({ heartbeat: true })

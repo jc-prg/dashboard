@@ -75,17 +75,34 @@ function sudoEvent(msg, base) {
   return null
 }
 
+const TCP_FLAGS = ['CWR', 'ECE', 'URG', 'ACK', 'PSH', 'RST', 'SYN', 'FIN']
+
 function firewallEvent(msg, base) {
-  // "FW-WATCH IN=eth0 OUT= MAC=... SRC=203.0.113.9 DST=192.168.1.41 ... PROTO=TCP SPT=51234 DPT=21 ..."
+  // "FW-WATCH IN=eth0 OUT= MAC=... SRC=203.0.113.9 DST=192.168.1.41 ... PROTO=TCP SPT=51234 DPT=21
+  //  WINDOW=64240 RES=0x00 SYN URGP=0" - TCP flags are single words after RES=
   if (!msg.includes('FW-WATCH')) return null
   const field = k => new RegExp(`\\b${k}=(\\S*)`).exec(msg)?.[1] || null
   const dport = Number(field('DPT')) || null
+  const sport = Number(field('SPT')) || null
   const proto = (field('PROTO') || '').toLowerCase() || null
+  const data = { dport, sport, proto, in: field('IN'), dst: field('DST') }
+  let what = `new ${proto || '?'} connection`
+  let note = ''
+  if (proto === 'tcp') {
+    // Only SYN without ACK opens a connection. Anything else (ACK, FIN, RST) is usually a late packet
+    // of one of the server's own outgoing connections that conntrack no longer knows.
+    data.flags = msg.split(/\s+/).filter(w => TCP_FLAGS.includes(w))
+    data.syn = data.flags.includes('SYN') && !data.flags.includes('ACK')
+    if (data.flags.length && !data.syn) {
+      what = `tcp packet (${data.flags.join(' ')})`
+      note = ' – no connection attempt, likely a late reply to an outgoing connection'
+    }
+  }
   return ev(base, {
     source: 'firewall', app: 'firewall', event: 'fw.unexpected_port',
     src_ip: field('SRC'),
-    data: { dport, proto, in: field('IN'), dst: field('DST') },
-    msg: `new ${proto || '?'} connection to port ${dport ?? '?'}`,
+    data,
+    msg: `${what} to port ${dport ?? '?'}${sport ? ` from port ${sport}` : ''}${note}`,
   })
 }
 

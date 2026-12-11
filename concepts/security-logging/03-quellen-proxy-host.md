@@ -148,7 +148,8 @@ table inet seclog {
   chain pre {
     type filter hook prerouting priority -150; policy accept;
     # only log, never drop - blocking is done by the real firewall
-    ct state new ip saddr != @lan4 tcp dport != { 80, 443 } \
+    # tcp: nur Verbindungsversuche (SYN ohne ACK), siehe unten
+    ct state new ip saddr != @lan4 tcp flags & (syn | ack) == syn tcp dport != { 80, 443 } \
       limit rate 10/minute log prefix "FW-WATCH " level warn
     ct state new ip saddr != @lan4 udp dport != { 53, 123, 5353 } \
       limit rate 10/minute log prefix "FW-WATCH " level warn
@@ -161,10 +162,16 @@ table inet seclog {
 - **Hairpin-NAT:** Rufen Geräte im LAN die öffentlichen Namen auf, kann je nach FRITZ!Box-Verhalten die
   öffentliche IP als Quelle erscheinen. Die eigene WAN-IP ist dynamisch. Der Collector markiert deshalb
   Events, deren `src_ip` der aktuellen WAN-IP entspricht (per DynDNS-Auflösung ermittelt), als `lan`.
+- **Nur SYN:** `ct state new` trifft auch verspätete Pakete eigener *ausgehender* Verbindungen
+  (ACK/FIN/RST), wenn conntrack die Verbindung schon vergessen hat (`nf_conntrack_tcp_loose=1`), z. B.
+  ein später FIN von `imap.strato.de` (SPT=993) an einen ephemeren Port (DPT 32768–60999). Die
+  FRITZ!Box lässt sie über ihr NAT-Mapping durch – ohne Portfreigabe. Das ist kein Zugriff von außen
+  (Anlass: Alarm vom 10.12.2026 von 81.169.145.103 = imap.strato.de auf Port 60220), daher loggt die TCP-Regel nur `SYN` ohne `ACK`.
 - IPv6: Wenn die FRITZ!Box IPv6-Freigaben für .41 hat, die Regel analog mit `ip6 saddr` ergänzen.
 
 Der Normalizer `journal` macht aus Kernel-Meldungen mit Präfix `FW-WATCH` ein Event `fw.unexpected_port`
-(severity **high**, `data.dport`, `data.proto`).
+(severity **high**, `data.dport`, `data.sport`, `data.proto`; bei TCP zusätzlich `data.flags` und
+`data.syn` – `false` heißt: kein Verbindungsaufbau, meist ein verspätetes Antwortpaket, steht dann auch in `msg`).
 
 ---
 
