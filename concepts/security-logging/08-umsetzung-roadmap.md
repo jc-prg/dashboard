@@ -75,9 +75,9 @@ Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
 - [x] Frontend: `useSecurity`, `SecurityView` mit Tabs, `AlertDetail`, `SecurityBadge`, Menüeintrag,
       Deep-Links `#security…` auch über den Login hinweg
 - [x] Tests: Normalizer-Fixtures, Schwärzen, Regel-Engine, Backend-Route, UI-Komponenten
-- [ ] Rollout auf .41: `sudo host/debian/install.sh` (Proxy-Repo), in der Dashboard-`.env` `SECLOG_HOST_LOGS`
+- [x] Rollout auf .41: `sudo host/debian/install.sh` (Proxy-Repo), in der Dashboard-`.env` `SECLOG_HOST_LOGS`
       durch `SECLOG_DIR=/var/log/seclog` ersetzen, `SECLOG_WAN_HOST` setzen, `docker compose up -d --build`
-- [ ] Heim-Nextcloud (aus P1 offen): eigenes Log-Verzeichnis, `SECLOG_NEXTCLOUD_LOGS`, ACL für Gruppe `seclog`
+- [x] Heim-Nextcloud (aus P1 offen): eigenes Log-Verzeichnis, `SECLOG_NEXTCLOUD_LOGS`, ACL für Gruppe `seclog`
 
 Lokal geprüft (Testinstanz, 2026-12-09): alle Punkte unten außer denen, die den echten Host brauchen
 (`seclog-journal`-Neustart, Mobilfunk-Hotspot, 2FA von außen). Die Host-Teile sind mit Wegwerf-Containern
@@ -152,7 +152,7 @@ Mail, falsche SMTP-Daten → `mail_state=failed` und „Mail failing“. Offen a
       Stille ist dort der Normalfall
 - [x] kanban: `seclog.js` + `seclog-admin.js` eingebaut (v1.25.1, 2026-12-09) — Login, 2FA, API-Key,
       Limiter, Admin-Aktionen, `input.rejected`; Erfahrungen in [07](07-anleitung-apps-anbinden.md) §11
-- [ ] kanban: auf dem Server `/var/log/seclog/apps/kanban` anlegen, `.env` (`SECLOG_DIR`, `SECLOG_HOST`,
+- [x] kanban: auf dem Server `/var/log/seclog/apps/kanban` anlegen, `.env` (`SECLOG_DIR`, `SECLOG_HOST`,
       `TRUST_PROXY`), Test-Prozedur §9; Login-Pfad `/api/auth` in `nginx-sec-auth` und `source-silent` prüfen
 - [ ] Test-Prozedur aus [07](07-anleitung-apps-anbinden.md) §9 für beide Apps durchspielen
 
