@@ -200,6 +200,7 @@ recipient can only be changed in `.env`. Failed mails are retried after 5, 15 an
 | `SEC_DASHBOARD_URL`            | `https://ctrl.jean-claude.de` | Base url of the links in the mails      |
 | `SEC_ALERT_MIN_SEVERITY`       | `medium`         | Below: no mail                                       |
 | `SEC_ALERT_IMMEDIATE_SEVERITY` | `high`           | From here: mail at once, below: digest               |
+| `SEC_DIGEST_ENABLED`           | `true`           | Daily digest on/off (also switchable in the UI)      |
 | `SEC_DIGEST_TIME`              | `07:30`          | Daily digest (local time), empty = none              |
 | `SEC_DIGEST_EMPTY`             | `true`           | Digest also without alerts                           |
 | `SEC_QUIET_HOURS`              | –                | e.g. `22:00-07:00`, only `critical` at once           |

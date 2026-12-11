@@ -16,6 +16,7 @@ function int(value, fallback) {
 }
 
 function fromEnv(env = process.env) {
+  const digestTime = env.SEC_DIGEST_TIME === undefined ? '07:30' : String(env.SEC_DIGEST_TIME).trim()
   return {
     recipients: String(env.SEC_ALERT_EMAIL || env.TWO_FA_EMAIL || '').split(',').map(s => s.trim()).filter(Boolean),
     dashboard_url: String(env.SEC_DASHBOARD_URL || 'https://ctrl.jean-claude.de').replace(/\/+$/, ''),
@@ -23,8 +24,10 @@ function fromEnv(env = process.env) {
     defaults: {
       min_severity: SEVERITIES.includes(env.SEC_ALERT_MIN_SEVERITY) ? env.SEC_ALERT_MIN_SEVERITY : 'medium',
       immediate_severity: SEVERITIES.includes(env.SEC_ALERT_IMMEDIATE_SEVERITY) ? env.SEC_ALERT_IMMEDIATE_SEVERITY : 'high',
+      // off with SEC_DIGEST_ENABLED=false or an empty SEC_DIGEST_TIME (older setups)
+      digest_enabled: env.SEC_DIGEST_ENABLED !== 'false' && digestTime !== '',
       // unset -> 07:30, set but empty -> no digest
-      digest_time: env.SEC_DIGEST_TIME === undefined ? '07:30' : String(env.SEC_DIGEST_TIME).trim(),
+      digest_time: digestTime,
       digest_empty: env.SEC_DIGEST_EMPTY !== 'false',
       quiet_hours: String(env.SEC_QUIET_HOURS || '').trim(),
       cooldown_min: int(env.SEC_ALERT_COOLDOWN_MIN, 60),
@@ -36,6 +39,7 @@ function fromEnv(env = process.env) {
 const VALIDATORS = {
   min_severity: v => SEVERITIES.includes(v) || `one of ${SEVERITIES.join(', ')}`,
   immediate_severity: v => SEVERITIES.includes(v) || `one of ${SEVERITIES.join(', ')}`,
+  digest_enabled: v => typeof v === 'boolean' || 'true or false',
   digest_time: v => v === '' || hmToMinutes(v) !== null || 'HH:MM or empty (no digest)',
   digest_empty: v => typeof v === 'boolean' || 'true or false',
   quiet_hours: v => v === '' || parseQuietHours(v) !== null || 'HH:MM-HH:MM or empty',
@@ -78,7 +82,10 @@ class AlertSettings {
   }
 
   values() {
-    return { ...this.env.defaults, ...this.overrides() }
+    const v = { ...this.env.defaults, ...this.overrides() }
+    // an empty time switched the digest off before there was a switch for it
+    if (v.digest_time === '') v.digest_enabled = false
+    return v
   }
 
   ruleOverride(ruleId) {
@@ -112,6 +119,14 @@ class AlertSettings {
       if (severity && !SEVERITIES.includes(severity)) { errors[`rule:${ruleId}`] = `severity: one of ${SEVERITIES.join(', ')}`; continue }
       if (mode === 'default' && !severity) delete newRules[ruleId]
       else newRules[ruleId] = { mode, ...(severity ? { severity } : {}) }
+    }
+    // The digest needs a time. An empty time without switching the digest on explicitly
+    // switches it off (as before the switch existed).
+    const merged = { ...this.env.defaults, ...newOverrides }
+    if (!errors.digest_time && merged.digest_enabled && merged.digest_time === '') {
+      if (body?.values?.digest_enabled === true) errors.digest_time = 'a time is needed while the digest is on'
+      else if (this.env.defaults.digest_enabled === false) delete newOverrides.digest_enabled
+      else newOverrides.digest_enabled = false
     }
     if (Object.keys(errors).length) return { errors }
 

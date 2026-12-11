@@ -176,7 +176,7 @@ class Notifier {
   async checkDigest() {
     const values = this.settings.values()
     const time = hmToMinutes(values.digest_time)
-    if (time === null) return
+    if (!values.digest_enabled || time === null) return
     const local = localParts(this.now(), this.tz)
     let state = getSetting(this.db, 'digest_state', null)
     if (!state) {

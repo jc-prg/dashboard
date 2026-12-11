@@ -161,6 +161,32 @@ describe('Notifier', () => {
     expect(mails).toHaveLength(0)
   })
 
+  it('the digest can be switched off and on again; it needs a time while on', async () => {
+    const { clock, notifier, mails, settings } = setup({ start: '2026-12-09T05:00:00Z' })   // 06:00 local
+    expect(settings.values().digest_enabled).toBe(true)
+    await notifier.tick()
+    expect(settings.update({ values: { digest_enabled: false } }).changes).toEqual(['digest_enabled: true → false'])
+    clock.t = at('2026-12-09T06:45:00Z')                      // 07:45 local, after the digest time
+    await notifier.tick()
+    expect(mails).toHaveLength(0)
+    settings.update({ values: { digest_enabled: true } })
+    await notifier.tick()
+    expect(mails.map(m => m.subject)).toEqual([expect.stringMatching(/digest|ruhig/i)])
+
+    expect(settings.update({ values: { digest_enabled: true, digest_time: '' } }).errors)
+      .toEqual({ digest_time: 'a time is needed while the digest is on' })
+    // an empty time alone switches it off, like before the switch existed
+    settings.update({ values: { digest_time: '' } })
+    expect(settings.values()).toMatchObject({ digest_enabled: false, digest_time: '' })
+  })
+
+  it('an empty SEC_DIGEST_TIME or SEC_DIGEST_ENABLED=false switch the digest off by default', () => {
+    const { fromEnv } = require('../alertSettings')
+    expect(fromEnv({}).defaults).toMatchObject({ digest_enabled: true, digest_time: '07:30' })
+    expect(fromEnv({ SEC_DIGEST_TIME: '' }).defaults.digest_enabled).toBe(false)
+    expect(fromEnv({ SEC_DIGEST_ENABLED: 'false' }).defaults).toMatchObject({ digest_enabled: false, digest_time: '07:30' })
+  })
+
   it('quiet hours: high waits until they end, critical comes at once', async () => {
     const { clock, notifier, alert, state, mails, settings } = setup({ start: '2026-12-09T22:00:00Z' })   // 23:00 local
     settings.update({ values: { quiet_hours: '22:00-07:00', digest_time: '' } })

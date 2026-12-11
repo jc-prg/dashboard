@@ -3,11 +3,22 @@ import { useSecurityGet, securityPost, securityPut } from '../../hooks/useSecuri
 import { SEVERITIES, SeverityBadge, formatTime, ago, Empty } from './format'
 
 const input = 'text-sm px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white'
-const FIELDS = ['min_severity', 'immediate_severity', 'digest_time', 'digest_empty', 'quiet_hours', 'cooldown_min', 'max_per_hour']
+const FIELDS = ['min_severity', 'immediate_severity', 'digest_enabled', 'digest_time', 'digest_empty', 'quiet_hours', 'cooldown_min', 'max_per_hour']
+// Switching the digest on keeps the chosen time (07:30 if there is none)
+const digestOn = f => ({ digest_enabled: true, digest_time: f.digest_time || '07:30' })
 const PROFILES = {
-  'Calm (recommended)': { min_severity: 'medium', immediate_severity: 'high', digest_time: '07:30', quiet_hours: '22:00-07:00' },
-  Watchful: { min_severity: 'low', immediate_severity: 'medium', digest_time: '07:30', quiet_hours: '' },
-  'Emergencies only': { min_severity: 'high', immediate_severity: 'high', digest_time: '', quiet_hours: '' },
+  'Calm (recommended)': f => ({ min_severity: 'medium', immediate_severity: 'high', ...digestOn(f), quiet_hours: '22:00-07:00' }),
+  Watchful: f => ({ min_severity: 'low', immediate_severity: 'medium', ...digestOn(f), quiet_hours: '' }),
+  'Emergencies only': () => ({ min_severity: 'high', immediate_severity: 'high', digest_enabled: false, quiet_hours: '' }),
+}
+
+function Switch({ label, checked, onChange }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full align-middle transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${checked ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+      <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+    </button>
+  )
 }
 
 function Row({ label, hint, error, children }) {
@@ -137,7 +148,7 @@ export default function AlertSettings({ token, onAlert }) {
           <span className="flex flex-wrap gap-1 text-xs">
             Profile:
             {Object.entries(PROFILES).map(([name, p]) => (
-              <button key={name} onClick={() => setForm(f => ({ ...f, ...p }))} className="text-blue-600 dark:text-blue-400 hover:underline">{name}</button>
+              <button key={name} onClick={() => setForm(f => ({ ...f, ...p(f) }))} className="text-blue-600 dark:text-blue-400 hover:underline">{name}</button>
             ))}
           </span>
         </div>
@@ -151,12 +162,20 @@ export default function AlertSettings({ token, onAlert }) {
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </Row>
-        <Row label="Daily digest" hint="Local time, empty = no digest." error={fieldErrors.digest_time}>
-          <input aria-label="Digest time" value={form.digest_time} onChange={e => set('digest_time', e.target.value)} placeholder="07:30" className={`${input} w-24`} />
-          <label className="ml-3 text-sm text-gray-600 dark:text-gray-300">
-            <input type="checkbox" checked={form.digest_empty} onChange={e => set('digest_empty', e.target.checked)} className="mr-1" />
-            also when all is quiet (a missing digest means something is wrong)
-          </label>
+        <Row label="Daily digest"
+          hint={form.digest_enabled ? 'Local time. Alerts below “Immediate mail from” are collected for it.' : 'Off: alerts below “Immediate mail from” are not mailed, only shown in the dashboard.'}
+          error={fieldErrors.digest_time || fieldErrors.digest_enabled}>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Switch label="Daily digest" checked={!!form.digest_enabled}
+              onChange={on => setForm(f => ({ ...f, ...(on ? digestOn(f) : { digest_enabled: false }) }))} />
+            <input aria-label="Digest time" value={form.digest_time} onChange={e => set('digest_time', e.target.value)} placeholder="07:30"
+              disabled={!form.digest_enabled} className={`${input} w-24 disabled:opacity-50`} />
+            <label className={`text-sm text-gray-600 dark:text-gray-300 ${form.digest_enabled ? '' : 'opacity-50'}`}>
+              <input type="checkbox" checked={form.digest_empty} disabled={!form.digest_enabled}
+                onChange={e => set('digest_empty', e.target.checked)} className="mr-1" />
+              also when all is quiet (a missing digest means something is wrong)
+            </label>
+          </span>
           {data.digest?.sent_at && <span className="block text-xs text-gray-400 mt-0.5">Last digest {formatTime(data.digest.sent_at, { seconds: false })}</span>}
         </Row>
         <Row label="Quiet hours" hint="e.g. 22:00-07:00 – only critical alerts come at once, the rest when the quiet hours end." error={fieldErrors.quiet_hours}>

@@ -28,7 +28,7 @@ const responses = {
   },
   '/settings': {
     available: true, recipients: ['alerts@example.com'], dashboard_url: 'https://ctrl.example.com', smtp_configured: true, mail_enabled: true,
-    values: { min_severity: 'medium', immediate_severity: 'high', digest_time: '07:30', digest_empty: true, quiet_hours: '', cooldown_min: 60, max_per_hour: 10 },
+    values: { min_severity: 'medium', immediate_severity: 'high', digest_enabled: true, digest_time: '07:30', digest_empty: true, quiet_hours: '', cooldown_min: 60, max_per_hour: 10 },
     defaults: {}, overridden: [], rule_overrides: {}, mail_status: { state: 'ok', last_ok_at: '2026-12-09T12:00:00Z' }, digest: null,
     rules: [{ id: 'scan-burst', type: 'threshold', severity: 'low', active: true, summary: 'Scan-Welle' }],
   },
@@ -249,6 +249,31 @@ describe('AlertSettings', () => {
     expect(body.values.quiet_hours).toBe('22:00-07:00')
     expect(body.rule_overrides).toEqual({ 'scan-burst': { mode: 'never' } })
     expect(body).not.toHaveProperty('recipients')
+  })
+
+  it('the daily digest switch turns the digest off and on; off disables its options', async () => {
+    window.history.replaceState(null, '', '/#security/settings')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    const toggle = await screen.findByRole('switch', { name: 'Daily digest' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('textbox', { name: 'Digest time' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /also when all is quiet/ })).toBeDisabled()
+    expect(screen.getByText(/Off: alerts below/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true))
+    const body = JSON.parse(global.fetch.mock.calls.find(([, o]) => o?.method === 'PUT')[1].body)
+    expect(body.values).toMatchObject({ digest_enabled: false, digest_time: '07:30' })
+
+    // the profile "Emergencies only" switches it off, "Calm" on again with the time kept
+    await userEvent.click(toggle)
+    await userEvent.click(screen.getByRole('button', { name: 'Emergencies only' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(screen.getByRole('button', { name: 'Calm (recommended)' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('textbox', { name: 'Digest time' })).toHaveValue('07:30')
   })
 
   it('test mail button posts the severity and links the test alert', async () => {
