@@ -66,7 +66,9 @@ function RelatedEvents({ token, e }) {
   )
 }
 
-function EventRow({ e, onIp, token }) {
+// One event: summary row, a click shows events of the same request and the full JSON.
+// Also used for the events of an alert (AlertDetail).
+export function EventRow({ e, onIp, token }) {
   const [open, setOpen] = useState(false)
   const hasDetail = e.user || e.vhost || e.path || e.msg || e.status
   // From md up one row with fixed columns. Narrower (phones) the columns don't fit, so the row
@@ -88,6 +90,7 @@ function EventRow({ e, onIp, token }) {
             {e.status && <span className="text-gray-400"> {e.status}</span>}
           </span>
         )}
+        {e.data?.dup_of && <span className="shrink-0 text-gray-400" title="same request as an app event">dup</span>}
       </button>
       {open && e.request_id && <RelatedEvents token={token} e={e} />}
       {open && (

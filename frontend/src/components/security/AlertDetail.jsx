@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSecurityGet, securityPost } from '../../hooks/useSecurity'
 import { SeverityBadge, IpLink, formatTime, CopyButton, Empty } from './format'
+import { EventRow } from './EventTable'
 
 // Detailed report of one alert - target of the mail link (#security/alert/<id>). The mail only
 // carries a summary, so this page shows everything needed for a decision.
@@ -129,16 +130,9 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
             )}
           </div>
           <p className="text-xs text-gray-400 mb-1">The alert severity comes from the rule; the single events usually have a lower one.</p>
-          <div className="text-xs font-mono">
-            {events.map(e => (
-              <div key={e.id} className="flex flex-wrap md:flex-nowrap gap-x-2 py-0.5 border-b border-gray-50 dark:border-gray-700/50">
-                <span className="text-gray-400 md:w-32 shrink-0">{formatTime(e.ts)}</span>
-                <span className="flex-1 min-w-0 md:flex-none md:w-32 md:shrink-0 text-gray-700 dark:text-gray-300 truncate">{e.event}</span>
-                <span className="max-w-[35%] md:max-w-none md:w-20 shrink-0 text-gray-500 truncate">{e.user || e.app}</span>
-                <span className="basis-full md:basis-auto md:flex-1 min-w-0 truncate text-gray-600 dark:text-gray-400">{[e.method, e.vhost && e.path ? `${e.vhost}${e.path}` : e.path || e.msg, e.status].filter(Boolean).join(' ')}</span>
-                {e.data?.dup_of && <span className="text-gray-400" title="same request as an app event">dup</span>}
-              </div>
-            ))}
+          {/* same rows as the Events tab; -mx-4 because the rows bring their own padding */}
+          <div className="-mx-4 border-t border-gray-100 dark:border-gray-700">
+            {events.map(e => <EventRow key={e.id} e={e} onIp={onIp} token={token} />)}
           </div>
         </section>
       </div>

@@ -88,6 +88,19 @@ describe('SecurityView', () => {
     expect(window.location.hash).toBe('#security/alert/7')
   })
 
+  it('alert detail shows its events as in the Events tab; a click opens the full event', async () => {
+    window.history.replaceState(null, '', '/#security/alert/7')
+    mockFetch()
+    render(<SecurityView token="t" onClose={() => {}} />)
+    const row = (await screen.findByText('auth.failed')).closest('button')
+    expect(within(row).getByText('low')).toBeInTheDocument()            // the event's own severity
+    expect(within(row).getByText('todo')).toBeInTheDocument()
+    expect(within(row).getByText('203.0.113.7')).toBeInTheDocument()
+    expect(within(row).getByText('/api/login')).toBeInTheDocument()
+    await userEvent.click(row)
+    expect(await screen.findByText(/"event": "auth.failed"/)).toBeInTheDocument()
+  })
+
   it('"Show events" opens the events tab filtered by the alert ip and time window', async () => {
     window.history.replaceState(null, '', '/#security/alert/7')
     mockFetch()
