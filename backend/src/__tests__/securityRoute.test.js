@@ -73,6 +73,22 @@ describe('/api/security proxy', () => {
     expect(opts.headers['X-Acting-User']).toBe('jean')
   })
 
+  it('forwards bulk ack/resolve with the ids', async () => {
+    const api = express()
+    api.use(express.json())
+    api.use((req, res, next) => { req.auth = { user: 'jean' }; next() })
+    api.use('/api/security', (load({ token: 'tok' }), require('../routes/security')))
+    global.fetch.mockReturnValue(reply(200, { changed: [1, 2], failed: [] }))
+    for (const action of ['ack', 'resolve']) {
+      const res = await request(api).post(`/api/security/alerts/${action}`).send({ ids: [1, 2] }).expect(200)
+      expect(res.body).toEqual({ changed: [1, 2], failed: [] })
+      const [url, opts] = global.fetch.mock.calls.at(-1)
+      expect(url).toBe(`${SECLOG}/alerts/${action}`)
+      expect(JSON.parse(opts.body)).toEqual({ ids: [1, 2] })
+      expect(opts.headers['X-Acting-User']).toBe('jean')
+    }
+  })
+
   it('forwards PUT /settings and POST /test-alert with JSON body', async () => {
     const api = express()
     api.use(express.json())

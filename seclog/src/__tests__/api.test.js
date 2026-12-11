@@ -114,6 +114,31 @@ describe('seclog API', () => {
     expect((await request(app).get('/alerts?status=all').set(auth)).body.alerts).toHaveLength(1)
   })
 
+  it('acks and resolves several alerts at once, reporting the ones that cannot change', async () => {
+    const ev = s => ({ v: 1, ts: new Date(NOW - s * 1000).toISOString(), source: 'app', app: 'todo', event: 'auth.failed',
+      severity: 'low', src_ip: '192.0.2.9', user: 'admin', path: '/api/login', tags: [], data: {} })
+    collector.ingest(ev(8))
+    collector.ingest(ev(6))
+    const ids = (await request(app).get('/alerts').set(auth)).body.alerts.map(a => a.id).sort()
+    expect(ids).toHaveLength(2)
+
+    const ack = await request(app).post('/alerts/ack').set(auth).set('X-Acting-User', 'jean')
+      .send({ ids: [ids[0], ids[0], 9999], note: 'known' }).expect(200)
+    expect(ack.body).toEqual({ changed: [ids[0]], failed: [{ id: 9999, error: 'not found' }] })
+    expect((await request(app).get(`/alerts/${ids[0]}`).set(auth)).body.alert).toMatchObject({ status: 'acked', acked_by: 'jean', note: 'known' })
+
+    const resolve = await request(app).post('/alerts/resolve').set(auth).send({ ids }).expect(200)
+    expect(resolve.body).toEqual({ changed: ids, failed: [] })
+    expect((await request(app).get('/alerts?status=resolved').set(auth)).body.alerts).toHaveLength(2)
+    // the note of the ack is kept when the bulk resolve has none
+    expect((await request(app).get(`/alerts/${ids[0]}`).set(auth)).body.alert.note).toBe('known')
+
+    for (const ids of [undefined, [], ['x'], [0], Array.from({ length: 201 }, (_, i) => i + 1)]) {
+      await request(app).post('/alerts/ack').set(auth).send({ ids }).expect(400)
+    }
+    await request(app).post('/alerts/ack').send({ ids: [1] }).expect(401)
+  })
+
   it('/ip/:ip and /sources', async () => {
     const { body } = await request(app).get('/ip/203.0.113.7').set(auth).expect(200)
     expect(body).toMatchObject({ total: 2, ip_scope: 'wan', by_event: [{ event: 'auth.failed', n: 2 }], banned: [{ jail: 'nginx-sec-scan' }] })

@@ -18,6 +18,8 @@ const ROUTES = [
   ['get', '/alerts/:id(\\d+)'],
   ['post', '/alerts/:id(\\d+)/ack'],
   ['post', '/alerts/:id(\\d+)/resolve'],
+  ['post', '/alerts/ack'],     // several alerts at once: { ids, note }
+  ['post', '/alerts/resolve'],
   ['get', '/ip/:ip'],
   ['get', '/sources'],
   ['get', '/f2b'],

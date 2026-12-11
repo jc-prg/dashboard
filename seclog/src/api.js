@@ -11,6 +11,7 @@ const { sourceStates: sourceStatesOf, isProblem } = require('./sources')
 const RANGES = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 }
 const IP_RE = /^[0-9a-fA-F:.]{2,45}$/
 const IP_SCOPES = ['wan', 'router', 'lan', 'loopback']
+const MAX_BULK_IDS = 200 // the alert list shows at most 200 alerts
 
 function tokenMatches(header, token) {
   const m = /^Bearer (.+)$/.exec(header || '')
@@ -202,6 +203,30 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
       const r = setStatus(db, clampInt(req.params.id, 0, Number.MAX_SAFE_INTEGER, 0), action === 'ack' ? 'acked' : 'resolved', { by, note, now: new Date(now()).toISOString() })
       if (r.error) return res.status(r.code).json({ error: r.error })
       res.json({ alert: parseAlert(r.alert) })
+    })
+
+    // Several alerts at once (selection in the alert list): { ids: [..], note? } in one transaction.
+    // Alerts that can't change (not found, already in that state, resolved) are reported in
+    // `failed`, the others are changed anyway.
+    app.post(`/alerts/${action}`, (req, res) => {
+      const raw = Array.isArray(req.body?.ids) ? req.body.ids : null
+      const ids = raw && [...new Set(raw.map(Number))]
+      if (!ids || !ids.length || ids.length > MAX_BULK_IDS || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+        return res.status(400).json({ error: `ids must be a list of 1-${MAX_BULK_IDS} alert ids` })
+      }
+      const note = typeof req.body?.note === 'string' && req.body.note.trim() ? req.body.note.slice(0, 500) : null
+      const by = String(req.get('x-acting-user') || 'dashboard').slice(0, 64)
+      const at = new Date(now()).toISOString()
+      const changed = []
+      const failed = []
+      transaction(db, () => {
+        for (const id of ids) {
+          const r = setStatus(db, id, action === 'ack' ? 'acked' : 'resolved', { by, note, now: at })
+          if (r.error) failed.push({ id, error: r.error })
+          else changed.push(id)
+        }
+      })
+      res.json({ changed, failed })
     })
   }
 

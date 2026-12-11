@@ -128,6 +128,6 @@ All endpoints require Basic auth. Prefix: `/api`
 - `GET /api/items/:id/status` — poll single item status
 - `POST /api/items/:id/action/:action` — trigger SSH action
 - `GET /api/auth/check` — validate credentials
-- `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve, ip, sources, f2b, settings GET/PUT, test-alert)
+- `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve — single or bulk `POST /alerts/ack|resolve {ids, note}`, ip, sources, f2b, settings GET/PUT, test-alert)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`
 - `GET /api/items/:id/details` — server details over SSH; the last successful result is stored in `config/state/server-details.json` and returned with `offline: true` (server offline, no SSH attempt) or `stale: true` + `error` (SSH failed)

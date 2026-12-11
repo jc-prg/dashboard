@@ -101,6 +101,44 @@ describe('SecurityView', () => {
     expect(window.location.hash).toBe('#security/events')
   })
 
+  it('acknowledges selected alerts of the open list at once, reports the ones that did not change', async () => {
+    window.history.replaceState(null, '', '/#security/alerts')
+    const second = { ...alert, id: 8, title: 'Scan von 198.51.100.23' }
+    mockFetch({
+      '/alerts?status=open': { available: true, alerts: [alert, second, { ...alert, id: 9, title: 'Third' }] },
+      '/alerts/ack': { changed: [7], failed: [{ id: 8, error: 'already acked' }] },
+    })
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select alert #7' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select alert #8' }))
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+    await userEvent.type(screen.getByPlaceholderText('Note (optional)'), 'known')
+    await userEvent.click(screen.getByRole('button', { name: '✓ Acknowledge' }))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('api/security/alerts/ack', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ ids: [7, 8], note: 'known' }),
+    })))
+    expect(await screen.findByRole('status')).toHaveTextContent('1 alert acknowledged – 1 not changed (already acked)')
+    expect(screen.getByRole('checkbox', { name: 'Select alert #7' })).not.toBeChecked()
+    // the header checkbox selects all; nothing selected → no actions
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    expect(screen.getByText('3 selected')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: '3 selected' }))
+    expect(screen.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument()
+  })
+
+  it('the acknowledged list only offers resolving, resolved and all offer no selection', async () => {
+    window.history.replaceState(null, '', '/#security/alerts')
+    mockFetch({ '/alerts?status=acked': { available: true, alerts: [{ ...alert, status: 'acked' }] } })
+    render(<SecurityView token="t" onClose={() => {}} />)
+    await screen.findByRole('checkbox', { name: 'Select alert #7' })
+    await userEvent.click(screen.getByRole('button', { name: 'Acknowledged' }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select alert #7' }))
+    expect(screen.getByRole('button', { name: 'Resolve' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '✓ Acknowledge' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Resolved' }))
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument())
+  })
+
   it('an unknown alert id shows "not found"', async () => {
     window.history.replaceState(null, '', '/#security/alert/999')
     mockFetch()
