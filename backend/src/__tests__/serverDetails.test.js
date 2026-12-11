@@ -4,8 +4,88 @@ jest.mock('../ssh')
 jest.mock('../config')
 jest.mock('../healthcheck')
 
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'server-details-'))
+process.env.SERVER_DETAILS_FILE = path.join(stateDir, 'server-details.json')
+afterAll(() => {
+  delete process.env.SERVER_DETAILS_FILE
+  fs.rmSync(stateDir, { recursive: true, force: true })
+})
+
 const { computeWarnings, getWarnings, fetchServerDetails, isDue } = require('../serverDetails')
 const { runSshCommand } = require('../ssh')
+const { getStatus } = require('../healthcheck')
+
+describe('last known details', () => {
+  function load() {
+    let mod
+    jest.isolateModules(() => { mod = require('../serverDetails') })
+    return mod
+  }
+  const item = { id: 'mac', management: { type: 'ssh-server', host: 'h', user: 'u', ssh_key: 'k', storage_warnings: [{ mount: '/', percent: 90 }] } }
+
+  beforeEach(() => {
+    fs.rmSync(process.env.SERVER_DETAILS_FILE, { force: true })
+    getStatus.mockReturnValue({ status: 'online' })
+  })
+  afterAll(() => getStatus.mockReset())
+
+  it('stores fetched details and serves them after a restart while the server is offline', async () => {
+    runSshCommand.mockResolvedValue({ stdout: 'STORAGE:/=91%|10G|11G\nCPU:5\n' })
+    const online = await load().getServerDetails(item)
+    expect(online).toMatchObject({ cpuUsage: '5.0%', warnings: [expect.objectContaining({ type: 'storage' })] })
+    expect(online.offline).toBeUndefined()
+
+    runSshCommand.mockClear()
+    getStatus.mockReturnValue({ status: 'offline' })
+    const offline = await load().getServerDetails(item)
+    expect(runSshCommand).not.toHaveBeenCalled()
+    expect(offline).toMatchObject({
+      offline: true,
+      cpuUsage: '5.0%',
+      fetchedAt: online.fetchedAt,
+      warnings: [expect.objectContaining({ type: 'storage', mount: '/' })],
+    })
+  })
+
+  it('falls back to the last known details when the SSH fetch fails', async () => {
+    runSshCommand.mockResolvedValue({ stdout: 'CPU:7\n' })
+    await load().getServerDetails(item)
+    // after a restart, once the saved values are due again, the server is not reachable over SSH
+    const saved = JSON.parse(fs.readFileSync(process.env.SERVER_DETAILS_FILE, 'utf8'))
+    saved.mac.fetchedAt = new Date(Date.now() - 120_000).toISOString()
+    fs.writeFileSync(process.env.SERVER_DETAILS_FILE, JSON.stringify(saved))
+    runSshCommand.mockRejectedValue(new Error('connect ETIMEDOUT'))
+    const mod = load()
+    await expect(mod.getServerDetails(item)).resolves.toMatchObject({ stale: true, error: 'connect ETIMEDOUT', cpuUsage: '7.0%' })
+    await expect(mod.getServerDetails({ ...item, id: 'unknown' })).rejects.toThrow('ETIMEDOUT')
+  })
+
+  it('keeps the warnings for the tiles after a restart', async () => {
+    runSshCommand.mockResolvedValue({ stdout: 'STORAGE:/=91%|10G|11G\n' })
+    await load().getServerDetails(item)
+    const restarted = load()
+    expect(restarted.getWarnings(item)).toEqual([expect.objectContaining({ type: 'storage', mount: '/', usedPercent: 91 })])
+    // the saved values are refreshed on the normal schedule
+    expect(restarted.isDue(item)).toBe(false)
+    expect(restarted.isDue(item, Date.now() + 61_000)).toBe(true)
+  })
+
+  it('throws when the server is offline and nothing is known', async () => {
+    getStatus.mockReturnValue({ status: 'offline' })
+    await expect(load().getServerDetails(item)).rejects.toThrow('offline')
+  })
+
+  it('prunes details of deleted items', async () => {
+    runSshCommand.mockResolvedValue({ stdout: 'CPU:1\n' })
+    const mod = load()
+    await mod.getServerDetails(item)
+    mod.pruneServerDetails(['other'])
+    expect(JSON.parse(fs.readFileSync(process.env.SERVER_DETAILS_FILE, 'utf8'))).toEqual({})
+  })
+})
 
 const details = {
   storageList: [

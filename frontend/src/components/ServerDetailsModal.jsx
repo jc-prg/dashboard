@@ -188,6 +188,17 @@ export default function ServerDetailsModal({ item, token, onClose }) {
           )}
           {data && (
             <div>
+              {(data.offline || data.stale) && (
+                <p
+                  role="status"
+                  title={data.stale ? data.error : undefined}
+                  className="mb-2 rounded-md bg-gray-100 dark:bg-gray-700/60 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  {data.offline ? 'The server is offline at the moment' : 'The server could not be reached'}
+                  {' – showing the last known values'}
+                  {data.fetchedAt ? ` from ${new Date(data.fetchedAt).toLocaleString()}` : ''}.
+                </p>
+              )}
               <WarningList warnings={data.warnings} className="pb-2" />
               {data.distro && <Row label="OS" value={data.distro} />}
               {data.kernel && <Row label="Kernel" value={data.kernel} />}

@@ -6,7 +6,7 @@ const { loadConfig, MANAGEMENT_ACTIONS } = require('../config')
 const { getStatus, checkAndCacheItem } = require('../healthcheck')
 const { addItem, updateItem, deleteItem, readItems, importConfig } = require('../configWriter')
 const { append } = require('../auditLog')
-const { fetchServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, refreshDetails, DEFAULT_CHECK_INTERVAL_S } = require('../serverDetails')
+const { getServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, refreshDetails, DEFAULT_CHECK_INTERVAL_S } = require('../serverDetails')
 const { getIcon, reloadIcon, previewIcon, pruneIcons } = require('../icons')
 const { getSecurityWarnings } = require('../securityAlerts')
 
@@ -198,8 +198,9 @@ router.get('/:id/details', async (req, res) => {
     if (item.management?.type !== 'ssh-server') {
       return res.status(400).json({ error: 'Details are only available for ssh-server items' })
     }
-    const details = await fetchServerDetails(item)
-    res.json({ ...details, warnings: getWarnings(item) })
+    const details = await getServerDetails(item)
+    if (details.error) details.error = sanitizeError(details.error)
+    res.json(details)
   } catch (err) {
     res.status(500).json({ error: sanitizeError(err.message) })
   }

@@ -1,5 +1,6 @@
 'use strict'
 
+const fs = require('fs')
 const { runSshCommand } = require('./ssh')
 const { loadConfig } = require('./config')
 const { getStatus } = require('./healthcheck')
@@ -7,8 +8,38 @@ const { getStatus } = require('./healthcheck')
 const DEFAULT_CHECK_INTERVAL_S = 60
 const SCHEDULER_TICK_MS = 5000
 
-// Cache: { [itemId]: { storageList, cpuUsage, memUsed, memTotal, startedAt, fetchedAt, os } }
-const detailsCache = {}
+// Last successfully fetched details per server:
+// { [itemId]: { storageList, cpuUsage, memUsed, memTotal, startedAt, fetchedAt, os, … } }
+// Persisted so they survive restarts: the details view and the warnings on the tiles keep
+// showing the last known values while a server is offline.
+const DETAILS_FILE = () => process.env.SERVER_DETAILS_FILE || '/app/config/state/server-details.json'
+const detailsCache = loadLastKnown()
+
+function loadLastKnown() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DETAILS_FILE(), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveLastKnown() {
+  try {
+    fs.writeFileSync(DETAILS_FILE(), JSON.stringify(detailsCache), 'utf8')
+  } catch (err) {
+    console.error('[serverDetails] Failed to write details cache:', err.message)
+  }
+}
+
+// Drop stored details of items that no longer exist
+function pruneServerDetails(itemIds) {
+  const keep = new Set(itemIds)
+  const stale = Object.keys(detailsCache).filter(id => !keep.has(id))
+  if (stale.length === 0) return
+  stale.forEach(id => { delete detailsCache[id] })
+  saveLastKnown()
+}
 
 function buildLinuxCommand() {
   return [
@@ -276,7 +307,26 @@ async function fetchServerDetails(item, { force = false } = {}) {
   }
 
   detailsCache[item.id] = data
+  saveLastKnown()
   return data
+}
+
+// Details for the details view. While the server is offline (health check) no SSH connection is
+// attempted and the last known values are returned with `offline: true`; when the SSH fetch fails,
+// they are returned with `stale: true` and the error. Throws only when nothing is known yet.
+async function getServerDetails(item) {
+  const known = () => detailsCache[item.id]
+  if (getStatus(item.id)?.status === 'offline') {
+    if (!known()) throw new Error('Server is offline and no details are known yet')
+    return { ...known(), offline: true, warnings: computeWarnings(item, known()) }
+  }
+  try {
+    const data = await fetchServerDetails(item)
+    return { ...data, warnings: getWarnings(item) }
+  } catch (err) {
+    if (!known()) throw err
+    return { ...known(), stale: true, error: err.message, warnings: computeWarnings(item, known()) }
+  }
 }
 
 // ─── Compose dir storage ─────────────────────────────────────────────────────
@@ -455,6 +505,8 @@ function startWarningScheduler() {
 
 module.exports = {
   fetchServerDetails,
+  getServerDetails,
+  pruneServerDetails,
   fetchComposeStorage,
   computeWarnings,
   getWarnings,
