@@ -855,6 +855,27 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   const tab = visibleTabs.some(([t]) => t === tabState) ? tabState
     : visibleTabs.some(([t]) => t === 'mgmt') && tabState === 'monitoring' ? 'mgmt' : 'main'
 
+  // Tab bar: fade the edges that have more tabs behind them, keep the active tab visible
+  const tabsRef = useRef(null)
+  const [tabFade, setTabFade] = useState({ left: false, right: false })
+  const updateTabFade = useCallback(() => {
+    const el = tabsRef.current
+    if (!el) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setTabFade(f => (f.left === left && f.right === right ? f : { left, right }))
+  }, [])
+  useEffect(() => {
+    updateTabFade()
+    window.addEventListener('resize', updateTabFade)
+    return () => window.removeEventListener('resize', updateTabFade)
+  }, [updateTabFade, visibleTabs.length])
+  useEffect(() => {
+    document.getElementById(`item-form-tab-${tab}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
+  const fadeMask = `linear-gradient(to right, ${tabFade.left ? 'transparent, #000 1.5rem' : '#000'}, ${tabFade.right ? '#000 calc(100% - 1.5rem), transparent' : '#000'})`
+  const tabFadeStyle = tabFade.left || tabFade.right ? { maskImage: fadeMask, WebkitMaskImage: fadeMask } : undefined
+
   // Remember the dialog height while the Main sheet is shown, so the other sheet keeps
   // that height instead of making the dialog jump (it scrolls if it needs more room).
   const dialogRef = useRef(null)
@@ -1082,7 +1103,16 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
         </div>
 
         {/* Sheet tabs */}
-        <div id="item-form-tabs" className="flex gap-1 px-4 border-b border-gray-200 dark:border-gray-700" role="tablist">
+        {/* On phones the tabs do not fit: the bar scrolls sideways (no scrollbar), faded edges show there is more.
+            The bottom line is an inset shadow - a border would be cut off by the scroll container. */}
+        <div
+          id="item-form-tabs"
+          ref={tabsRef}
+          onScroll={updateTabFade}
+          role="tablist"
+          style={tabFadeStyle}
+          className="scroll-tabs flex gap-1 px-4 shrink-0 shadow-[inset_0_-1px_0_theme(colors.gray.200)] dark:shadow-[inset_0_-1px_0_theme(colors.gray.700)]"
+        >
           {visibleTabs.map(([value, label]) => (
             <button
               key={value}
@@ -1091,7 +1121,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               role="tab"
               aria-selected={tab === value}
               onClick={() => setTab(value)}
-              className={`relative -mb-px px-3 py-2 text-sm border-b-2 transition-colors ${
+              className={`relative shrink-0 whitespace-nowrap px-3 py-2 text-sm border-b-2 transition-colors ${
                 tab === value
                   ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400 font-medium'
                   : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'

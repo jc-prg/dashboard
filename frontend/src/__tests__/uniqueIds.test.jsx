@@ -155,11 +155,20 @@ describe('element ids', () => {
     expect(expectUniqueIds()).toContain('item-form-name-input')
   })
 
-  it('details dialog with the power chart', async () => {
+  it('details dialog on every sheet', async () => {
     const item = { ...nas, powerSwitch: { ...nas.powerSwitch, power: 42, hasPowerHistory: true } }
     render(<ItemDetailsModal item={item} token="t" onAction={vi.fn()} onSwitch={vi.fn()} onEdit={vi.fn()} onClose={vi.fn()} />)
+    const ids = new Set(expectUniqueIds())
+    await userEvent.click(document.getElementById('item-details-tab-usage'))
+    await screen.findByRole('heading', { name: 'CPU & memory' })
+    expectUniqueIds().forEach(id => ids.add(id))
+    await userEvent.click(document.getElementById('item-details-tab-power'))
     await screen.findByText('Energy')
-    expect(expectUniqueIds()).toEqual(expect.arrayContaining(['item-details-power-chart', 'item-details-power-range-7d-btn']))
+    expectUniqueIds().forEach(id => ids.add(id))
+    expect([...ids]).toEqual(expect.arrayContaining([
+      'item-details-overview-sheet', 'item-details-usage-sheet', 'item-details-usage-refresh-btn',
+      'item-details-power-sheet', 'item-details-power-schedule-list', 'item-details-power-chart', 'item-details-power-range-7d-btn',
+    ]))
   })
 
   it('security view on every tab, alert detail and ip details', async () => {

@@ -4,16 +4,17 @@ import DeleteButton from './DeleteButton'
 import WarningBadge, { WarningList } from './WarningBadge'
 import PowerSwitchButton from './PowerSwitchButton'
 import ZigbeeSwitchList from './ZigbeeSwitchList'
+import { iconOpensDetails } from './ItemDetailsModal'
 
 const HEADER_BG = {
   project: 'bg-blue-100 dark:bg-blue-950',
   server: 'bg-purple-100 dark:bg-purple-950',
-  tool: 'bg-amber-100 dark:bg-amber-950',
-  'zigbee-gateway': 'bg-teal-100 dark:bg-teal-950',
-  workplace: 'bg-emerald-100 dark:bg-emerald-950',
+  tool: 'bg-emerald-100 dark:bg-emerald-950',
+  'zigbee-gateway': 'bg-emerald-100 dark:bg-emerald-950',
+  workplace: 'bg-amber-100 dark:bg-amber-950',
 }
 
-export default function ItemCard({ item, icon, onAction, onSwitch, onEdit, onDelete, onDetails, onItemDetails }) {
+export default function ItemCard({ item, icon, onAction, onSwitch, onEdit, onDelete, onItemDetails }) {
   const headerBg = HEADER_BG[item.category] ?? 'bg-gray-100'
 
   return (
@@ -93,9 +94,9 @@ export default function ItemCard({ item, icon, onAction, onSwitch, onEdit, onDel
             </a>
           )}
 
-          {item.managementInfo?.type === 'ssh-server' && (
+          {iconOpensDetails(item) && (
             <button
-              onClick={() => onDetails(item)}
+              onClick={() => onItemDetails(item)}
               className="text-xs border border-gray-300 dark:border-gray-600 rounded px-2 py-0.5 text-gray-600 dark:text-gray-300 hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition-colors"
             >
               Details

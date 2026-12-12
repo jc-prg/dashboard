@@ -2,15 +2,16 @@ import StatusBadge from './StatusBadge'
 import ActionButton from './ActionButton'
 import WarningBadge from './WarningBadge'
 import PowerSwitchButton from './PowerSwitchButton'
+import { iconOpensDetails } from './ItemDetailsModal'
 
 // Tile background: subtle category tint — near white in light mode, near black in dark mode
 // (950 at half opacity blends with the gray-900 page background)
 const TILE_BG = {
   project: 'bg-blue-50 dark:bg-blue-950/50',
   server: 'bg-purple-50 dark:bg-purple-950/50',
-  tool: 'bg-amber-50 dark:bg-amber-950/50',
-  'zigbee-gateway': 'bg-teal-50 dark:bg-teal-950/50',
-  workplace: 'bg-emerald-50 dark:bg-emerald-950/50',
+  tool: 'bg-emerald-50 dark:bg-emerald-950/50',
+  'zigbee-gateway': 'bg-emerald-50 dark:bg-emerald-950/50',
+  workplace: 'bg-amber-50 dark:bg-amber-950/50',
 }
 
 // Fallback when an item has neither emoji nor favicon: first letter in the category color.
@@ -18,9 +19,9 @@ const TILE_BG = {
 const FALLBACK_BG = {
   project: 'bg-white/70 text-blue-700 dark:bg-gray-900/40 dark:text-blue-300',
   server: 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
-  tool: 'bg-white/70 text-amber-700 dark:bg-gray-900/40 dark:text-amber-300',
-  'zigbee-gateway': 'bg-white/70 text-teal-700 dark:bg-gray-900/40 dark:text-teal-300',
-  workplace: 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
+  tool: 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
+  'zigbee-gateway': 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
+  workplace: 'bg-white/70 text-amber-700 dark:bg-gray-900/40 dark:text-amber-300',
 }
 
 const STATUS_LABEL = {
@@ -58,12 +59,11 @@ const BUTTON_CLASS = 'border border-gray-300 dark:border-gray-600 rounded p-1 te
 
 const ICON_LINK_CLASS = 'h-16 mb-2 flex items-center justify-center'
 
-export default function IconCard({ item, icon, onAction, onSwitch, onEdit, onDetails, onItemDetails }) {
+export default function IconCard({ item, icon, onAction, onSwitch, onEdit, onItemDetails }) {
   const iconBlock = <BigIcon item={item} icon={icon} />
-  const hasServerDetails = item.managementInfo?.type === 'ssh-server'
 
   return (
-    <div className={`relative ${TILE_BG[item.category] ?? 'bg-gray-50 dark:bg-gray-950/50'} ${item.warnings?.length ? WARNING_BORDER : 'border border-gray-200 dark:border-gray-700'} rounded-lg p-3 pt-4 flex flex-col items-center gap-2 hover:shadow-sm transition-shadow`}>
+    <div className={`relative ${TILE_BG[item.category] ?? 'bg-gray-50 dark:bg-gray-950/50'} ${item.warnings?.length ? WARNING_BORDER : 'border border-gray-200 dark:border-gray-700'} rounded-lg px-2 pb-3 pt-4 flex flex-col items-center gap-2 hover:shadow-sm transition-shadow`}>
       {/* Active warnings (e.g. low storage) in the opposite corner */}
       {item.warnings?.length > 0 && (
         <span className="absolute top-2 left-2"><WarningBadge warnings={item.warnings} /></span>
@@ -74,9 +74,9 @@ export default function IconCard({ item, icon, onAction, onSwitch, onEdit, onDet
         <StatusBadge status={item.status} compact />
       </span>
 
-      {/* Large icon — opens server details if available, otherwise the app */}
-      {hasServerDetails ? (
-        <button onClick={() => onDetails(item)} title="Server details" className={ICON_LINK_CLASS}>
+      {/* Large icon — servers and workplaces: the same details dialog as (i); otherwise the app */}
+      {iconOpensDetails(item) ? (
+        <button onClick={() => onItemDetails(item)} title="Details" className={ICON_LINK_CLASS}>
           {iconBlock}
         </button>
       ) : item.url ? (
@@ -91,7 +91,7 @@ export default function IconCard({ item, icon, onAction, onSwitch, onEdit, onDet
         {item.name}
       </span>
 
-      {/* Details, SSH actions, edit */}
+      {/* Details, SSH actions, power, edit – the grid's min tile width (Dashboard) fits five in one row */}
       <div className="flex flex-wrap items-center justify-center gap-1">
         <button onClick={() => onItemDetails(item)} title="Details" className={BUTTON_CLASS}>
           <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

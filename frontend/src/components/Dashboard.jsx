@@ -12,7 +12,6 @@ import AuditLogModal from './AuditLogModal'
 import SecurityView, { parseSecurityHash } from './SecurityView'
 import SecurityBadge from './SecurityBadge'
 import ComposeView from './ComposeView'
-import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
 import { FILTER_CATEGORIES, filterCategoryOf } from '../data/categories'
 import { useStoredState } from '../hooks/useStoredState'
@@ -30,7 +29,6 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   const [category, setCategory] = useStoredState('dashboard.category', 'all', sanitizeCategory)
   const [storedFilters, setFilters] = useStoredState('dashboard.filters', { onlineOnly: false, tags: [] }, sanitizeFilters)
   const [modal, setModal] = useState(null) // null | { item: null } | { item: <item> }
-  const [detailsItem, setDetailsItem] = useState(null)
   const [itemDetailsItem, setItemDetailsItem] = useState(null)
   const [showLog, setShowLog] = useState(false)
   // a deep link (#security/alert/<id>, e.g. from a mail) survives login and 2FA: the hash stays in the url
@@ -168,9 +166,9 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         )}
 
         {!loading && settingsLoaded && iconMode && (
-          <div id="dashboard-icon-grid" className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3">
+          <div id="dashboard-icon-grid" className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2 sm:gap-3">
             {filtered.map((item) => (
-              <IconCard key={item.id} item={item} icon={icons[item.id]} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onDetails={setDetailsItem} onItemDetails={setItemDetailsItem} />
+              <IconCard key={item.id} item={item} icon={icons[item.id]} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onItemDetails={setItemDetailsItem} />
             ))}
           </div>
         )}
@@ -186,7 +184,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
                 onSwitch={setSwitch}
                 onEdit={openEdit}
                 onDelete={deleteItem}
-                onDetails={setDetailsItem}
+               
                 onItemDetails={setItemDetailsItem}
               />
             ))}
@@ -232,9 +230,6 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         />
       )}
 
-      {detailsItem && (
-        <ServerDetailsModal item={detailsItem} token={token} onClose={() => setDetailsItem(null)} />
-      )}
 
       {itemDetailsItem && (
         <ItemDetailsModal item={items.find(i => i.id === itemDetailsItem.id) ?? itemDetailsItem} token={token} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onClose={() => setItemDetailsItem(null)} />

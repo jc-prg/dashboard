@@ -118,6 +118,7 @@ Category **`workplace`** (power, light etc.): only the main fields — no url, h
 Single-page React app with no router. State flow:
 - `App.jsx` holds auth state; renders `LoginForm` or `Dashboard`
 - `Dashboard.jsx` owns item list state via `useItems` hook and opens `ItemFormModal`
+- `ItemDetailsModal.jsx` is the one details dialog, opened by (i)/Details and — for servers, workplaces and ssh-server items (`iconOpensDetails`) — by the card icon. Sheets (`detailSheets`): Overview; Usage (`ServerUsage.jsx`: OS/CPU/memory/storage over SSH, `GET /api/items/:id/details`) for ssh-servers; Power (plug, state, schedule, `PowerChart`) for items with a power switch. Items with only an overview (and not server/workplace) have no tab bar
 - Dashboard filters (category, online only, tags) are kept per browser in localStorage (`dashboard.category`, `dashboard.filters`) via `hooks/useStoredState.js`; tags no item has any more are ignored
 - `useItems.js` — all API calls for items (fetch, create, update, delete, trigger action)
 - `useAuth.js` — stores the Basic auth token in sessionStorage

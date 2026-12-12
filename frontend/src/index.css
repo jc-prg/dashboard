@@ -104,3 +104,15 @@ html.dark {
     scrollbar-color: rgb(var(--scrollbar-thumb) / 0.3) transparent;
   }
 }
+
+/* Horizontally scrolling tab bars (edit dialog on phones): swipe, no scrollbar */
+.scroll-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.scroll-tabs::-webkit-scrollbar {
+  display: none;
+}
