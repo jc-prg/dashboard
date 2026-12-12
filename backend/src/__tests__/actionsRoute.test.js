@@ -71,10 +71,11 @@ describe('POST /:id/action/:action', () => {
 
 describe('POST /:id/switches/:device/:state', () => {
   const zigbee = require('../zigbee')
-  const gw = { id: 'zb', name: 'Zigbee', management: { type: 'zigbee-gateway', switches: [{ device: 'Plug 1', server_id: 'srv' }] } }
+  const gw = { id: 'zb', name: 'Zigbee', category: 'zigbee-gateway', zigbee: {} }
+  const powered = { ...server, power_switch: { gateway_id: 'zb', device: 'Plug 1' } }
 
   beforeEach(() => {
-    loadConfig.mockReturnValue([server, app, gw])
+    loadConfig.mockReturnValue([powered, app, gw])
   })
   afterEach(() => jest.restoreAllMocks())
 

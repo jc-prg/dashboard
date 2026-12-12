@@ -105,11 +105,13 @@ down (so `apiLimiter` is not hit). Frontend: `SecurityView.jsx` (tabs, hash deep
 
 ### Management types
 
-Three types, stored in `management:` block of each item in the YAML:
+Two types, stored in `management:` block of each item in the YAML (zigbee gateways keep their own `zigbee:` block, see below):
 
 - **`ssh-server`** — stores `host`, `port`, `user`, `ssh_key` directly. Used for server items. Action: `reboot`.
 - **`ssh-compose`** — stores `server_id` (reference to an `ssh-server` item), `compose_dir`, and optionally `compose_service`. SSH credentials are resolved at runtime from the referenced server. Action: `restart`.
-- **`zigbee-gateway`** — only with category `zigbee-gateway`; the item `url` is the Zigbee2MQTT frontend. Stores optional `token_file` (under `config/secrets/`) and `switches: [{device, name?, server_id?}]` (`device` = Zigbee2MQTT friendly name, `server_id` = ssh-server item, each server linked by at most one switch). No generic actions: the gateway card lists the switches, a linked server card gets a power button (`item.zigbee` / `item.powerSwitch` in the item response). Deleting a server (or making it non-ssh-server) unlinks its switch.
+- **Zigbee gateways** (category `zigbee-gateway`, not a management type) — the item `url` is the Zigbee2MQTT frontend; its `zigbee:` block only holds the optional `token_file` (under `config/secrets/`), so the item can also have ssh-server/ssh-compose management. **Power switches** live on the powered item: `power_switch: {gateway_id, device}` (`device` = Zigbee2MQTT friendly name), allowed on ssh-server and workplace items only, one plug per item and each plug powers at most one item. Edit form: servers/workplaces have a "Switch" sheet (add/edit/remove/test the plug); a gateway has a read-only "Switches" sheet listing the connected items plus the token file. Old shapes (`management: {type: zigbee-gateway, …}`, `zigbee.switches: [{device, name, server_id}]`) are converted on read by `backend/src/itemShape.js` `normalizeItems` (unlinked switches are dropped) and written in the new shape on the next save. The switches are not generic actions: the gateway card lists its connected plugs, a powered item's card gets a power button (`item.zigbee` / `item.powerSwitch` in the item response; `item.zigbeeConfig` and `item.powerSwitchConfig` for the edit form). Deleting a gateway (or making it another category) removes the `power_switch` of the items it powered.
+
+Category **`workplace`** (power, light etc.): only the main fields — no url, health check, security sources or management (config/writer strip or reject them). It can be the target of a zigbee switch; switching it off just cuts the power (no SSH), and its status is the switch state (ON → online, OFF → offline). In the dashboard filter, `zigbee-gateway` items ("Tool: Zigbee") are listed under Tool (`filterCategoryOf` in `frontend/src/data/categories.js`).
 
 ### Frontend (`frontend/src/`)
 
@@ -129,9 +131,9 @@ All endpoints require Basic auth. Prefix: `/api`
 - `DELETE /api/items/:id` — delete item
 - `GET /api/items/:id/status` — poll single item status
 - `POST /api/items/:id/action/:action` — trigger SSH action (202 + job, poll `GET /api/items/:id/action-jobs/:jobId`)
-- `POST /api/items/:id/switches/:device/on|off` — zigbee power switch of a gateway item (job like actions)
+- `POST /api/items/:id/switches/:device/on|off` — zigbee plug of a gateway item that powers an item (job like actions)
 - `GET /api/items/:id/zigbee/devices` — switch-capable devices of a gateway (edit form suggestions)
-- `POST /api/items/:id/zigbee/devices/:device/on|off` — test toggle in the edit form (any switch the gateway knows, no shutdown sequence; refuses OFF while a linked server is online)
+- `POST /api/items/:id/zigbee/devices/:device/on|off` — test toggle in the Switch sheet (any switch the gateway knows, no shutdown sequence; refuses OFF while a linked server is online)
 - `GET /api/auth/check` — validate credentials
 - `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve — single or bulk `POST /alerts/ack|resolve {ids, note}`, ip, sources, f2b, settings GET/PUT, test-alert)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`

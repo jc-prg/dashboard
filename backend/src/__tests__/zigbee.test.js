@@ -19,7 +19,7 @@ const DEVICES = [
 ]
 
 let wss, port, sent, echo, state
-const server = { id: 'nas', name: 'NAS', management: { type: 'ssh-server', host: '10.0.0.5', port: 22, user: 'u', ssh_key: '/k', os: 'linux' } }
+const server = { id: 'nas', name: 'NAS', power_switch: { gateway_id: 'zb', device: 'Plug1' }, management: { type: 'ssh-server', host: '10.0.0.5', port: 22, user: 'u', ssh_key: '/k', os: 'linux' } }
 let gw
 
 function waitFor(cond, ms = 2000) {
@@ -72,7 +72,7 @@ beforeEach(async () => {
   isLocalHost.mockReturnValue(false)
   gw = {
     id: 'zb', name: 'Zigbee', category: 'zigbee-gateway', url: `http://localhost:${port}/`,
-    management: { type: 'zigbee-gateway', switches: [{ device: 'Plug1', name: 'NAS plug', server_id: 'nas' }, { device: 'Plug2' }] },
+    zigbee: {},
   }
   zigbee.syncGateways([gw, server])
   await waitFor(() => zigbee.gatewayInfo(gw, [gw, server]).switches[0].state === 'ON')
@@ -89,7 +89,8 @@ describe('state cache', () => {
   it('reports switch states, power and server links', () => {
     const info = zigbee.gatewayInfo(gw, [gw, server])
     expect(info.connected).toBe(true)
-    expect(info.switches[0]).toEqual({ device: 'Plug1', name: 'NAS plug', serverId: 'nas', serverName: 'NAS', serverOnline: true, state: 'ON', power: 12.5, available: true })
+    expect(info.switches).toHaveLength(1)
+    expect(info.switches[0]).toEqual({ device: 'Plug1', name: 'NAS', serverId: 'nas', serverName: 'NAS', serverOnline: true, state: 'ON', power: 12.5, available: true })
     expect(zigbee.powerSwitchInfo(server, [gw, server])).toMatchObject({ gatewayId: 'zb', device: 'Plug1', state: 'ON' })
     expect(zigbee.powerSwitchInfo(gw, [gw, server])).toBeNull()
   })
@@ -105,25 +106,32 @@ describe('state cache', () => {
 })
 
 describe('setSwitch', () => {
+  const lamp = { id: 'lamp', name: 'Lamp', category: 'workplace', power_switch: { gateway_id: 'zb', device: 'Plug2' } }
+  const all = () => [gw, server, lamp]
+
   it('sends <device>/set and resolves on the state echo', async () => {
-    await zigbee.setSwitch(gw, 'Plug2', 'ON')
+    await zigbee.setSwitch(gw, 'Plug2', 'ON', all())
     expect(sent).toEqual([{ topic: 'Plug2/set', payload: { state: 'ON' } }])
-    expect(zigbee.gatewayInfo(gw, [gw]).switches[1].state).toBe('ON')
+    expect(zigbee.gatewayInfo(gw, all()).switches.find(s => s.device === 'Plug2').state).toBe('ON')
   })
 
   it('resolves right away when the device already has the state', async () => {
     echo = false
-    await expect(zigbee.setSwitch(gw, 'Plug1', 'ON', 200)).resolves.toEqual({ state: 'ON' })
+    await expect(zigbee.setSwitch(gw, 'Plug1', 'ON', all(), 200)).resolves.toEqual({ state: 'ON' })
   })
 
   it('times out without an echo', async () => {
     echo = false
-    await expect(zigbee.setSwitch(gw, 'Plug2', 'ON', 100)).rejects.toThrow(/No response/)
+    await expect(zigbee.setSwitch(gw, 'Plug2', 'ON', all(), 100)).rejects.toThrow(/No response/)
   })
 
-  it('refuses devices that are not configured', async () => {
-    await expect(zigbee.setSwitch(gw, 'Sensor1', 'ON')).rejects.toMatchObject({ statusCode: 404 })
+  it('refuses devices that do not power an item', async () => {
+    await expect(zigbee.setSwitch(gw, 'Plug2', 'ON', [gw, server])).rejects.toMatchObject({ statusCode: 404 })
     expect(sent).toEqual([])
+  })
+
+  it('lists only the plugs that power items, sorted by item name', () => {
+    expect(zigbee.gatewayInfo(gw, all()).switches.map(s => [s.device, s.name])).toEqual([['Plug2', 'Lamp'], ['Plug1', 'NAS']])
   })
 })
 
@@ -185,6 +193,14 @@ describe('switchPower', () => {
     expect(sent).toEqual([])
   })
 
+  it('switches a workplace off without SSH and reports it as not online', async () => {
+    const desk = { id: 'desk', name: 'Desk', category: 'workplace', power_switch: { gateway_id: 'zb', device: 'Plug1' } }
+    expect(zigbee.powerSwitchInfo(desk, [gw, desk])).toMatchObject({ gatewayId: 'zb', serverName: 'Desk', serverOnline: false })
+    await expect(zigbee.switchPower(gw, 'Plug1', false, [gw, desk], fast)).resolves.toMatchObject({ output: 'Desk (Plug1) switched off' })
+    expect(tcpPing).not.toHaveBeenCalled()
+    expect(runSshCommand).not.toHaveBeenCalled()
+  })
+
   it('uses the windows shutdown command for windows servers', () => {
     expect(zigbee.shutdownCommand('windows')).toBe('shutdown /s /t 0')
   })
@@ -193,9 +209,8 @@ describe('switchPower', () => {
 describe('testSwitch', () => {
   const { getStatus } = require('../healthcheck')
 
-  it('switches a known but not configured device', async () => {
+  it('switches a known device that powers no item', async () => {
     await zigbee.testSwitch(gw, 'Plug2', 'ON', [gw, server])
-    gw.management.switches = [gw.management.switches[0]]
     await expect(zigbee.testSwitch(gw, 'Plug2', 'OFF', [gw, server])).resolves.toEqual({ state: 'OFF' })
     expect(sent.map(m => m.topic)).toEqual(['Plug2/set', 'Plug2/set'])
   })
@@ -209,5 +224,10 @@ describe('testSwitch', () => {
     await expect(zigbee.testSwitch(gw, 'Plug1', 'OFF', [gw, server])).rejects.toMatchObject({ statusCode: 409 })
     expect(sent).toEqual([])
     expect(getStatus('nas').status).toBe('online')
+  })
+
+  it('switches off the plug of a workplace', async () => {
+    const desk = { id: 'desk', name: 'Desk', category: 'workplace', power_switch: { gateway_id: 'zb', device: 'Plug1' } }
+    await expect(zigbee.testSwitch(gw, 'Plug1', 'OFF', [gw, desk])).resolves.toEqual({ state: 'OFF' })
   })
 })

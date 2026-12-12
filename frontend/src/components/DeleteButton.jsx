@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
-export default function DeleteButton({ item, onDelete }) {
+// Delete with confirmation. Default trigger is the small ✕ of the card; children/className replace it.
+export default function DeleteButton({ item, onDelete, className, children }) {
   const [confirming, setConfirming] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -22,9 +23,9 @@ export default function DeleteButton({ item, onDelete }) {
         onClick={() => { setError(null); setConfirming(true) }}
         disabled={loading}
         title="Delete item"
-        className="text-gray-400 hover:text-red-500 disabled:opacity-40 transition-colors text-sm leading-none"
+        className={className ?? 'text-gray-400 hover:text-red-500 disabled:opacity-40 transition-colors text-sm leading-none'}
       >
-        {loading ? '…' : '✕'}
+        {loading ? '…' : (children ?? '✕')}
       </button>
 
       {confirming && (

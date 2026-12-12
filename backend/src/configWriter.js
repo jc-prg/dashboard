@@ -2,12 +2,13 @@
 
 const fs = require('fs')
 const yaml = require('js-yaml')
+const { normalizeItems, canHavePowerSwitch } = require('./itemShape')
 
 const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 const SECRETS_PREFIX = '/app/config/secrets/'
 
-const ALLOWED_CATEGORIES = ['project', 'server', 'tool', 'zigbee-gateway']
-const ALLOWED_MANAGEMENT_TYPES = ['ssh-server', 'ssh-compose', 'zigbee-gateway']
+const ALLOWED_CATEGORIES = ['project', 'server', 'tool', 'zigbee-gateway', 'workplace']
+const ALLOWED_MANAGEMENT_TYPES = ['ssh-server', 'ssh-compose']
 // seclog source names: an app ("nextcloud-home") or a vhost ("todo.example.com")
 const SECURITY_SOURCE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/
 const MAX_SECURITY_SOURCES = 20
@@ -47,7 +48,7 @@ function generateId(name, existingIds) {
 
 function readItems() {
   const raw = fs.readFileSync(CONFIG_PATH, 'utf8')
-  return yaml.load(raw)?.items || []
+  return normalizeItems(yaml.load(raw)?.items || [])
 }
 
 function writeItems(items) {
@@ -112,30 +113,15 @@ function validateStorageMonitoring(list) {
 
 // Zigbee2MQTT friendly names; no "/" so a name can never address bridge/... or another topic
 const ZIGBEE_DEVICE_RE = /^[A-Za-z0-9 _.-]{1,64}$/
-const MAX_ZIGBEE_SWITCHES = 50
 
-// switches: [{ device: 'Steckdose4', name: 'NAS', server_id: 'nas' }]
-function validateZigbeeSwitches(list) {
-  if (list == null) return null
-  if (!Array.isArray(list)) return 'must be a list'
-  if (list.length > MAX_ZIGBEE_SWITCHES) return `at most ${MAX_ZIGBEE_SWITCHES} switches`
-  const devices = new Set()
-  const servers = new Set()
-  for (const entry of list) {
-    const device = typeof entry?.device === 'string' ? entry.device.trim() : ''
-    if (!device) return 'each switch needs a device name'
-    if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) {
-      return `device "${device}" may only contain letters, numbers, spaces, ., -, _ (max. 64)`
-    }
-    if (devices.has(device)) return `device "${device}" is listed twice`
-    devices.add(device)
-    if (entry.name != null && (typeof entry.name !== 'string' || entry.name.length > 64)) {
-      return `label of "${device}" must be text of at most 64 characters`
-    }
-    if (entry.server_id) {
-      if (servers.has(entry.server_id)) return `server "${entry.server_id}" is linked to more than one switch`
-      servers.add(entry.server_id)
-    }
+// power_switch: { gateway_id: 'zigbee2mqtt', device: 'Steckdose4' }
+function validatePowerSwitch(ps) {
+  if (typeof ps !== 'object' || Array.isArray(ps)) return 'must be an object with gateway_id and device'
+  if (typeof ps.gateway_id !== 'string' || !/^[a-z0-9-]+$/.test(ps.gateway_id)) return 'choose a zigbee gateway'
+  const device = typeof ps.device === 'string' ? ps.device.trim() : ''
+  if (!device) return 'enter the device name'
+  if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) {
+    return `device "${device}" may only contain letters, numbers, spaces, ., -, _ (max. 64)`
   }
   return null
 }
@@ -144,7 +130,8 @@ function validate(data) {
   const errors = {}
 
   if (!data.name || !String(data.name).trim()) errors.name = 'required'
-  if (data.management?.type !== 'ssh-server' && (!data.url || !String(data.url).trim())) errors.url = 'required'
+  const isWorkplace = data.category === 'workplace'
+  if (!isWorkplace && data.management?.type !== 'ssh-server' && (!data.url || !String(data.url).trim())) errors.url = 'required'
 
   if (data.category && !ALLOWED_CATEGORIES.includes(data.category)) {
     errors.category = `must be one of: ${ALLOWED_CATEGORIES.join(', ')}`
@@ -172,18 +159,22 @@ function validate(data) {
   }
 
   const mgmt = data.management
-  if ((data.category === 'zigbee-gateway') !== (mgmt?.type === 'zigbee-gateway')) {
-    errors['management.type'] = 'category zigbee-gateway goes together with management type zigbee-gateway'
+  if (isWorkplace && mgmt) errors['management.type'] = 'workplace items have no management'
+  // Zigbee2MQTT settings of a gateway item (ignored for other categories)
+  const zigbee = data.category === 'zigbee-gateway' ? data.zigbee : null
+  if (zigbee?.token_file && !String(zigbee.token_file).startsWith(SECRETS_PREFIX)) {
+    errors['zigbee.token_file'] = `must start with ${SECRETS_PREFIX}`
+  }
+
+  // The zigbee plug that powers the item (ssh-servers and workplaces only)
+  if (data.power_switch != null) {
+    const psError = !canHavePowerSwitch(data) ? 'only ssh-server and workplace items can have a power switch'
+      : validatePowerSwitch(data.power_switch)
+    if (psError) errors.power_switch = psError
   }
   if (mgmt) {
     if (!ALLOWED_MANAGEMENT_TYPES.includes(mgmt.type)) {
       errors['management.type'] = `must be one of: ${ALLOWED_MANAGEMENT_TYPES.join(', ')}`
-    } else if (mgmt.type === 'zigbee-gateway') {
-      if (mgmt.token_file && !String(mgmt.token_file).startsWith(SECRETS_PREFIX)) {
-        errors['management.token_file'] = `must start with ${SECRETS_PREFIX}`
-      }
-      const swError = validateZigbeeSwitches(mgmt.switches)
-      if (swError) errors['management.switches'] = swError
     } else if (mgmt.type === 'ssh-compose') {
       if (!mgmt.server_id) errors['management.server_id'] = 'required'
       if (!mgmt.compose_dir) {
@@ -231,10 +222,12 @@ function buildItem(data, id) {
     name: data.name.trim(),
     category: data.category || 'project',
   }
-  if (data.url?.trim()) item.url = data.url.trim()
+  // workplaces only have the main fields: no url, health check or security sources
+  const isWorkplace = item.category === 'workplace'
+  if (!isWorkplace && data.url?.trim()) item.url = data.url.trim()
 
   if (data.description?.trim()) item.description = data.description.trim()
-  if (data.health_check?.trim()) item.health_check = data.health_check.trim()
+  if (!isWorkplace && data.health_check?.trim()) item.health_check = data.health_check.trim()
   if (data.icon_emoji) item.icon_emoji = data.icon_emoji
   else {
     if (data.icon_image) item.icon_image = normalizeIconImage(data.icon_image)
@@ -245,20 +238,19 @@ function buildItem(data, id) {
   if (tags.length) item.tags = tags
 
   const sources = [...new Set((data.security_sources || []).map(t => String(t).trim().toLowerCase()).filter(Boolean))]
-  if (sources.length) item.security_sources = sources
+  if (sources.length && !isWorkplace) item.security_sources = sources
+
+  if (item.category === 'zigbee-gateway') {
+    item.zigbee = {}
+    if (data.zigbee?.token_file) item.zigbee.token_file = String(data.zigbee.token_file).trim()
+  }
+  if (data.power_switch) {
+    item.power_switch = { gateway_id: data.power_switch.gateway_id, device: data.power_switch.device.trim() }
+  }
 
   const mgmt = data.management
   if (mgmt) {
-    if (mgmt.type === 'zigbee-gateway') {
-      item.management = { type: 'zigbee-gateway' }
-      if (mgmt.token_file) item.management.token_file = String(mgmt.token_file).trim()
-      item.management.switches = (mgmt.switches || []).map(sw => {
-        const entry = { device: sw.device.trim() }
-        if (sw.name?.trim()) entry.name = sw.name.trim()
-        if (sw.server_id) entry.server_id = sw.server_id
-        return entry
-      })
-    } else if (mgmt.type === 'ssh-compose') {
+    if (mgmt.type === 'ssh-compose') {
       item.management = {
         type: 'ssh-compose',
         server_id: mgmt.server_id,
@@ -313,38 +305,28 @@ function refError(message, field, fieldMsg) {
   return err
 }
 
-// Switches may only power ssh-server items, and each server only through one switch (across all gateways)
+// The gateway must exist, and a plug may power only one item
 function checkSwitchRefs(data, existing, ownId) {
-  if (data.management?.type !== 'zigbee-gateway') return
-  for (const sw of data.management.switches || []) {
-    if (!sw.server_id) continue
-    const server = existing.find(i => i.id === sw.server_id)
-    if (!server || server.management?.type !== 'ssh-server') {
-      throw refError(`Server "${sw.server_id}" not found`, 'management.switches', `"${sw.server_id}" is not an ssh-server item`)
-    }
-    const other = existing.find(i => i.id !== ownId && i.management?.type === 'zigbee-gateway' &&
-      (i.management.switches || []).some(s => s.server_id === sw.server_id))
-    if (other) {
-      throw refError(`Server "${sw.server_id}" is already linked to a switch of "${other.id}"`,
-        'management.switches', `server "${sw.server_id}" is already powered by a switch of "${other.name || other.id}"`)
-    }
+  const ps = data.power_switch
+  if (!ps) return
+  const gateway = existing.find(i => i.id === ps.gateway_id)
+  if (!gateway || gateway.id === ownId || gateway.category !== 'zigbee-gateway') {
+    throw refError(`Gateway "${ps.gateway_id}" not found`, 'power_switch', `"${ps.gateway_id}" is not a zigbee gateway`)
+  }
+  const device = ps.device.trim()
+  const other = existing.find(i => i.id !== ownId && i.power_switch?.gateway_id === ps.gateway_id && i.power_switch.device === device)
+  if (other) {
+    throw refError(`Switch "${device}" already powers "${other.id}"`, 'power_switch',
+      `"${device}" already powers ${other.name || other.id}`)
   }
 }
 
-// Drop the link of switches that power serverId (the server is deleted or no ssh-server any more)
-function unlinkSwitches(items, serverId) {
+// Drop the power_switch of items powered through gatewayId (gateway deleted or no gateway any more)
+function unlinkSwitches(items, gatewayId) {
   return items.map(i => {
-    if (i.management?.type !== 'zigbee-gateway') return i
-    const switches = i.management.switches || []
-    if (!switches.some(s => s.server_id === serverId)) return i
-    return {
-      ...i,
-      management: { ...i.management, switches: switches.map(sw => {
-        if (sw.server_id !== serverId) return sw
-        const { server_id: _unlinked, ...rest } = sw
-        return rest
-      }) },
-    }
+    if (i.power_switch?.gateway_id !== gatewayId) return i
+    const { power_switch: _unlinked, ...rest } = i
+    return rest
   })
 }
 
@@ -422,7 +404,7 @@ function updateItem(id, data) {
   const item = buildItem(data, id)
   let updated = [...existing]
   updated[idx] = item
-  if (item.management?.type !== 'ssh-server') updated = unlinkSwitches(updated, id)
+  if (item.category !== 'zigbee-gateway') updated = unlinkSwitches(updated, id)
   writeItems(updated)
   return item
 }

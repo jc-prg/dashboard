@@ -89,10 +89,10 @@ router.post('/:id/switches/:device/:state', (req, res) => {
     return res.status(500).json({ error: `Config error: ${err.message}` })
   }
   if (!item) return res.status(404).json({ error: 'Item not found' })
-  if (item.management?.type !== 'zigbee-gateway') {
+  if (!item.zigbee) {
     return res.status(400).json({ error: 'Switches are only available for zigbee-gateway items' })
   }
-  if (!(item.management.switches || []).some(s => s.device === device)) {
+  if (!zigbee.findLink(item.id, device, allItems)) {
     return res.status(404).json({ error: `Switch "${device}" not found` })
   }
 

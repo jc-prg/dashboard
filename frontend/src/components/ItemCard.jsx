@@ -10,6 +10,7 @@ const HEADER_BG = {
   server: 'bg-purple-100 dark:bg-purple-950',
   tool: 'bg-amber-100 dark:bg-amber-950',
   'zigbee-gateway': 'bg-teal-100 dark:bg-teal-950',
+  workplace: 'bg-emerald-100 dark:bg-emerald-950',
 }
 
 export default function ItemCard({ item, icon, onAction, onSwitch, onEdit, onDelete, onDetails, onItemDetails }) {

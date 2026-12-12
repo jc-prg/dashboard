@@ -16,109 +16,144 @@ function getWrittenItems() {
   return calls.length ? yaml.load(calls[calls.length - 1][1]).items : null
 }
 
-const server = { id: 'nas', name: 'NAS', category: 'server', management: { type: 'ssh-server', host: '10.0.0.5', user: 'u', ssh_key: '/app/config/secrets/k' } }
+const sshMgmt = { type: 'ssh-server', host: '10.0.0.5', user: 'u', ssh_key: '/app/config/secrets/k' }
+const server = { id: 'nas', name: 'NAS', category: 'server', management: sshMgmt }
 const app = { id: 'app', name: 'App', url: 'http://app', management: { type: 'ssh-compose', server_id: 'nas', compose_dir: '/opt/app' } }
-const gateway = (switches, extra = {}) => ({
-  id: 'zb', name: 'Zigbee', category: 'zigbee-gateway', url: 'http://10.0.0.2:8181',
-  management: { type: 'zigbee-gateway', switches, ...extra },
-})
-const gatewayBody = (switches, extra = {}) => ({
-  name: 'Zigbee', category: 'zigbee-gateway', url: 'http://10.0.0.2:8181',
-  management: { type: 'zigbee-gateway', switches, ...extra },
-})
+const desk = { id: 'desk', name: 'Desk', category: 'workplace' }
+const gateway = (extra = {}) => ({ id: 'zb', name: 'Zigbee', category: 'zigbee-gateway', url: 'http://10.0.0.2:8181', zigbee: { ...extra } })
+const gatewayBody = (extra = {}) => ({ name: 'Zigbee', category: 'zigbee-gateway', url: 'http://10.0.0.2:8181', zigbee: { ...extra } })
+const compose = { type: 'ssh-compose', server_id: 'nas', compose_dir: '/opt/z2m' }
+const plug = (device, gateway_id = 'zb') => ({ gateway_id, device })
 
 beforeEach(() => {
   jest.clearAllMocks()
   setItems([])
 })
 
-describe('loadConfig with zigbee gateways', () => {
-  it('accepts a gateway with switches and no generic actions', () => {
-    setItems([server, gateway([{ device: 'Plug1', server_id: 'nas' }, { device: 'Plug2' }])])
-    const zb = loadConfig().find(i => i.id === 'zb')
-    expect(zb.category).toBe('zigbee-gateway')
-    expect(zb.actions).toEqual([])
+describe('loadConfig with zigbee gateways and power switches', () => {
+  it('accepts gateways and items powered by their plugs', () => {
+    setItems([{ ...server, power_switch: plug('Plug1') }, { ...desk, power_switch: plug('Plug2') }, gateway()])
+    const items = loadConfig()
+    expect(items.find(i => i.id === 'zb')).toMatchObject({ zigbee: {}, actions: [] })
+    expect(items.find(i => i.id === 'nas').power_switch).toEqual(plug('Plug1'))
   })
 
-  it('requires the zigbee-gateway category', () => {
-    setItems([{ ...gateway([]), category: 'tool' }])
+  it('allows ssh management on a gateway', () => {
+    setItems([server, { ...gateway(), management: compose }])
+    expect(loadConfig().find(i => i.id === 'zb').actions).toEqual(['start', 'stop', 'restart'])
+  })
+
+  it('requires the zigbee-gateway category for zigbee settings', () => {
+    setItems([{ ...gateway(), category: 'tool' }])
     expect(() => loadConfig()).toThrow(/category zigbee-gateway/)
   })
 
-  it('rejects duplicate devices and switches without device', () => {
-    setItems([gateway([{ device: 'A' }, { device: 'A' }])])
-    expect(() => loadConfig()).toThrow(/twice/)
-    setItems([gateway([{ name: 'x' }])])
-    expect(() => loadConfig()).toThrow(/without device/)
+  it('rejects power switches on other items, to unknown gateways and shared plugs', () => {
+    setItems([server, { ...app, power_switch: plug('A') }, gateway()])
+    expect(() => loadConfig()).toThrow(/only allowed/)
+    setItems([{ ...desk, power_switch: plug('A', 'nope') }])
+    expect(() => loadConfig()).toThrow(/not a zigbee-gateway/)
+    setItems([gateway(), { ...desk, power_switch: plug('A') }, { ...server, power_switch: plug('A') }])
+    expect(() => loadConfig()).toThrow(/more than one item/)
   })
 
-  it('rejects links to unknown or non ssh-server items', () => {
-    setItems([gateway([{ device: 'A', server_id: 'nope' }])])
-    expect(() => loadConfig()).toThrow(/not an ssh-server/)
-    setItems([server, app, gateway([{ device: 'A', server_id: 'app' }])])
-    expect(() => loadConfig()).toThrow(/not an ssh-server/)
-  })
-
-  it('rejects a server powered by two switches', () => {
-    setItems([server, gateway([{ device: 'A', server_id: 'nas' }, { device: 'B', server_id: 'nas' }])])
-    expect(() => loadConfig()).toThrow(/more than one switch/)
+  it.each([
+    ['management.type zigbee-gateway', { management: { type: 'zigbee-gateway', token_file: '/app/config/secrets/t', switches: [{ device: 'A', name: 'x', server_id: 'desk' }, { device: 'B' }] } }],
+    ['zigbee.switches', { zigbee: { token_file: '/app/config/secrets/t', switches: [{ device: 'A', name: 'x', server_id: 'desk' }, { device: 'B' }] } }],
+  ])('reads the old %s shape', (_, legacy) => {
+    setItems([desk, { id: 'zb', name: 'Z', category: 'zigbee-gateway', url: 'http://z', ...legacy }])
+    const items = loadConfig()
+    expect(items.find(i => i.id === 'zb')).toMatchObject({ management: null, zigbee: { token_file: '/app/config/secrets/t' } })
+    expect(items.find(i => i.id === 'desk').power_switch).toEqual(plug('A'))
   })
 })
 
-describe('validate zigbee-gateway', () => {
-  it('accepts a valid gateway', () => {
-    expect(validate(gatewayBody([{ device: 'Steckdose 4', name: 'NAS', server_id: 'nas' }]))).toBeNull()
+describe('validate', () => {
+  it('accepts a gateway with ssh-compose management and rejects the old management type', () => {
+    expect(validate({ ...gatewayBody(), management: compose })).toBeNull()
+    expect(validate({ ...gatewayBody(), management: { type: 'zigbee-gateway' } })).toHaveProperty(['management.type'])
+    expect(validate(gatewayBody({ token_file: '/etc/passwd' }))).toHaveProperty(['zigbee.token_file'])
   })
 
-  it('requires category and management type together', () => {
-    expect(validate({ ...gatewayBody([]), category: 'tool' })).toHaveProperty(['management.type'])
-    expect(validate({ name: 'x', url: 'http://x', category: 'zigbee-gateway' })).toHaveProperty(['management.type'])
+  it('accepts power switches on ssh-servers and workplaces only', () => {
+    expect(validate({ name: 'Desk', category: 'workplace', power_switch: plug('Steckdose 4') })).toBeNull()
+    expect(validate({ name: 'NAS', category: 'server', management: sshMgmt, power_switch: plug('A') })).toBeNull()
+    expect(validate({ name: 'T', category: 'tool', url: 'http://t', power_switch: plug('A') })).toHaveProperty('power_switch')
   })
 
   it.each(['bad/name', 'bridge', 'bridge request', '', 'x'.repeat(65)])('rejects device name %j', device => {
-    expect(validate(gatewayBody([{ device }]))).toHaveProperty(['management.switches'])
+    expect(validate({ name: 'Desk', category: 'workplace', power_switch: plug(device) })).toHaveProperty('power_switch')
   })
 
-  it('rejects duplicate devices, duplicate server links and token files outside secrets', () => {
-    expect(validate(gatewayBody([{ device: 'A' }, { device: 'A' }]))).toHaveProperty(['management.switches'])
-    expect(validate(gatewayBody([{ device: 'A', server_id: 's' }, { device: 'B', server_id: 's' }]))).toHaveProperty(['management.switches'])
-    expect(validate(gatewayBody([], { token_file: '/etc/passwd' }))).toHaveProperty(['management.token_file'])
+  it('rejects a missing gateway id', () => {
+    expect(validate({ name: 'Desk', category: 'workplace', power_switch: { device: 'A' } })).toHaveProperty('power_switch')
   })
 })
 
-describe('addItem / updateItem / deleteItem with zigbee gateways', () => {
-  it('writes a clean gateway item', () => {
+describe('addItem / updateItem / deleteItem', () => {
+  it('writes a clean gateway item next to its ssh management', () => {
     setItems([server])
-    addItem(gatewayBody([{ device: ' Plug1 ', name: ' ', server_id: 'nas' }], { token_file: '/app/config/secrets/z2m', extra: 1 }))
+    addItem({ ...gatewayBody({ token_file: '/app/config/secrets/z2m', switches: [{ device: 'x' }] }), management: compose })
     const zb = getWrittenItems().find(i => i.category === 'zigbee-gateway')
-    expect(zb.management).toEqual({ type: 'zigbee-gateway', token_file: '/app/config/secrets/z2m', switches: [{ device: 'Plug1', server_id: 'nas' }] })
+    expect(zb.zigbee).toEqual({ token_file: '/app/config/secrets/z2m' })
+    expect(zb.management).toEqual(compose)
   })
 
-  it('rejects a link to a missing server', () => {
-    setItems([])
-    expect(() => addItem(gatewayBody([{ device: 'A', server_id: 'nas' }]))).toThrow(/not found/)
+  it('drops zigbee settings of other categories', () => {
+    addItem({ name: 'T', category: 'tool', url: 'http://t', zigbee: { token_file: '/app/config/secrets/x' } })
+    expect(getWrittenItems()[0]).not.toHaveProperty('zigbee')
   })
 
-  it('rejects a server already powered by another gateway', () => {
-    setItems([server, gateway([{ device: 'A', server_id: 'nas' }])])
-    expect(() => addItem({ ...gatewayBody([{ device: 'B', server_id: 'nas' }]), name: 'Other' })).toThrow(/already linked/)
+  it('writes the power switch of an item', () => {
+    setItems([gateway()])
+    addItem({ name: 'Desk', category: 'workplace', power_switch: { gateway_id: 'zb', device: ' Plug1 ' } })
+    expect(getWrittenItems().find(i => i.id === 'desk').power_switch).toEqual(plug('Plug1'))
   })
 
-  it('allows keeping the own link on update', () => {
-    setItems([server, gateway([{ device: 'A', server_id: 'nas' }])])
-    expect(() => updateItem('zb', gatewayBody([{ device: 'A', server_id: 'nas' }]))).not.toThrow()
+  it('rejects an unknown gateway and a plug that already powers another item', () => {
+    setItems([desk])
+    expect(() => addItem({ name: 'Lamp', category: 'workplace', power_switch: plug('A') })).toThrow(/not found/)
+    setItems([gateway(), { ...desk, power_switch: plug('A') }])
+    expect(() => addItem({ name: 'Lamp', category: 'workplace', power_switch: plug('A') })).toThrow(/already powers/)
   })
 
-  it('unlinks switches when their server is deleted', () => {
-    setItems([server, gateway([{ device: 'A', name: 'NAS', server_id: 'nas' }, { device: 'B' }])])
-    deleteItem('nas')
-    const zb = getWrittenItems().find(i => i.id === 'zb')
-    expect(zb.management.switches).toEqual([{ device: 'A', name: 'NAS' }, { device: 'B' }])
+  it('keeps the own plug on update and removes it when the switch is deleted', () => {
+    setItems([gateway(), { ...desk, power_switch: plug('A') }])
+    updateItem('desk', { name: 'Desk', category: 'workplace', power_switch: plug('A') })
+    expect(getWrittenItems().find(i => i.id === 'desk').power_switch).toEqual(plug('A'))
+    updateItem('desk', { name: 'Desk', category: 'workplace' })
+    expect(getWrittenItems().find(i => i.id === 'desk')).not.toHaveProperty('power_switch')
   })
 
-  it('unlinks switches when the server stops being an ssh-server', () => {
-    setItems([server, gateway([{ device: 'A', server_id: 'nas' }])])
-    updateItem('nas', { name: 'NAS', category: 'server', url: 'http://nas' })
-    expect(getWrittenItems().find(i => i.id === 'zb').management.switches).toEqual([{ device: 'A' }])
+  it('unlinks the powered items when their gateway is deleted or no gateway any more', () => {
+    setItems([gateway(), { ...desk, power_switch: plug('A') }])
+    deleteItem('zb')
+    expect(getWrittenItems().find(i => i.id === 'desk')).not.toHaveProperty('power_switch')
+    setItems([gateway(), { ...desk, power_switch: plug('A') }])
+    updateItem('zb', { name: 'Z', category: 'tool', url: 'http://z' })
+    expect(getWrittenItems().find(i => i.id === 'desk')).not.toHaveProperty('power_switch')
+  })
+
+  it('migrates the old shape on the next write', () => {
+    setItems([desk, { id: 'zb', name: 'Z', category: 'zigbee-gateway', url: 'http://z', zigbee: { switches: [{ device: 'A', server_id: 'desk' }, { device: 'B' }] } }])
+    updateItem('desk', { name: 'Desk', category: 'workplace', power_switch: plug('A') })
+    expect(getWrittenItems()).toEqual([
+      { id: 'desk', name: 'Desk', category: 'workplace', power_switch: plug('A') },
+      { id: 'zb', name: 'Z', category: 'zigbee-gateway', url: 'http://z', zigbee: {} },
+    ])
+  })
+})
+
+describe('workplace items', () => {
+  it('need no url, drop url/health check and may not have management', () => {
+    setItems([{ ...desk, url: 'http://x', health_check: 'http://x/h' }])
+    expect(loadConfig()[0]).toMatchObject({ url: null, health_check: null, actions: [] })
+    setItems([{ ...desk, management: sshMgmt }])
+    expect(() => loadConfig()).toThrow(/no management/)
+  })
+
+  it('are written with the main fields only', () => {
+    addItem({ name: 'Desk', category: 'workplace', url: 'http://x', health_check: 'http://h', security_sources: ['x'], description: 'Light' })
+    expect(getWrittenItems()[0]).toEqual({ id: 'desk', name: 'Desk', category: 'workplace', description: 'Light' })
   })
 })

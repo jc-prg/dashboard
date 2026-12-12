@@ -5,7 +5,7 @@ const STYLES = {
   project: { active: 'bg-blue-600 text-white',   inactive: 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950' },
   server:  { active: 'bg-purple-600 text-white', inactive: 'text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950' },
   tool:    { active: 'bg-amber-500 text-white',  inactive: 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950' },
-  'zigbee-gateway': { active: 'bg-teal-600 text-white', inactive: 'text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950' },
+  workplace: { active: 'bg-emerald-600 text-white', inactive: 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950' },
 }
 
 export default function CategoryFilter({ categories, active, onChange }) {

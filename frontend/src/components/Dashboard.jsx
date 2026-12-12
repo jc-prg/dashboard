@@ -14,9 +14,9 @@ import SecurityBadge from './SecurityBadge'
 import ComposeView from './ComposeView'
 import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
-import { CATEGORIES as ITEM_CATEGORIES } from '../data/categories'
+import { FILTER_CATEGORIES, filterCategoryOf } from '../data/categories'
 
-const CATEGORIES = ['all', ...ITEM_CATEGORIES]
+const CATEGORIES = ['all', ...FILTER_CATEGORIES]
 
 export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark, toggleDark }) {
   const [category, setCategory] = useState('all')
@@ -54,7 +54,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
 
   const availableTags = [...new Set(items.flatMap(i => i.tags ?? []))].sort()
 
-  const filtered = (category === 'all' ? items : items.filter((i) => i.category === category))
+  const filtered = (category === 'all' ? items : items.filter((i) => filterCategoryOf(i.category) === category))
     .filter((i) => !filters.onlineOnly || i.status === 'online')
     .filter((i) => filters.tags.length === 0 || filters.tags.every(t => i.tags?.includes(t)))
     .slice().sort((a, b) => a.name.localeCompare(b.name))
@@ -208,8 +208,10 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
           icon={modal.item ? icons[modal.item.id] : null}
           onReloadIcon={reloadIcon}
           servers={items.filter(i => i.category === 'server')}
+          gateways={items.filter(i => i.category === 'zigbee-gateway')}
           onSave={handleSave}
           onSaveCopy={createItem}
+          onDelete={deleteItem}
           onClose={closeModal}
         />
       )}

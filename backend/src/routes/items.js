@@ -23,13 +23,6 @@ const router = Router()
 // Expose management fields for the edit form, split by type.
 function managementInfo(mgmt) {
   if (!mgmt) return null
-  if (mgmt.type === 'zigbee-gateway') {
-    return {
-      type: mgmt.type,
-      tokenFile: mgmt.token_file ? mgmt.token_file.replace(SECRETS_PREFIX, '') : '',
-      switches: (mgmt.switches || []).map(sw => ({ device: sw.device, name: sw.name || '', serverId: sw.server_id || '' })),
-    }
-  }
   if (mgmt.type === 'ssh-compose') {
     return {
       type: mgmt.type,
@@ -64,6 +57,12 @@ function safeLoadConfig() {
   try { return loadConfig() } catch { return [] }
 }
 
+// Zigbee2MQTT settings of a gateway item for the edit form (the plugs are listed in item.zigbee)
+function zigbeeConfigInfo(zigbee) {
+  if (!zigbee) return null
+  return { tokenFile: zigbee.token_file ? zigbee.token_file.replace(SECRETS_PREFIX, '') : '' }
+}
+
 function toResponse(item, allItems = safeLoadConfig()) {
   const s = getStatus(item.id)
   // If this is an ssh-compose item and its referenced server is offline, mark as srv-off
@@ -72,6 +71,11 @@ function toResponse(item, allItems = safeLoadConfig()) {
     if (getStatus(item.management.server_id).status === 'offline') {
       status = 'srv-off'
     }
+  }
+  // A workplace has no health check: it is online while its power switch is on
+  const powerSwitch = powerSwitchInfo(item, allItems)
+  if (item.category === 'workplace') {
+    status = powerSwitch?.state === 'ON' ? 'online' : powerSwitch?.state === 'OFF' ? 'offline' : 'unknown'
   }
   return {
     id: item.id,
@@ -88,13 +92,16 @@ function toResponse(item, allItems = safeLoadConfig()) {
     securitySources: item.security_sources || [],
     actions: item.actions,
     managementInfo: managementInfo(item.management),
+    zigbeeConfig: zigbeeConfigInfo(item.zigbee),
     status,
     statusCode: s.statusCode,
     latencyMs: s.latencyMs,
     checkedAt: s.checkedAt,
     warnings: [...getWarnings(item), ...getSecurityWarnings(item)],
     zigbee: gatewayInfo(item, allItems),
-    powerSwitch: powerSwitchInfo(item, allItems),
+    powerSwitch,
+    // saved plug link for the edit form (powerSwitch is null while the gateway is missing)
+    powerSwitchConfig: item.power_switch ? { gatewayId: item.power_switch.gateway_id, device: item.power_switch.device } : null,
   }
 }
 
@@ -217,7 +224,7 @@ router.get('/:id/zigbee/devices', (req, res) => {
   try {
     const item = loadConfig().find(i => i.id === req.params.id)
     if (!item) return res.status(404).json({ error: 'Item not found' })
-    if (item.management?.type !== 'zigbee-gateway') {
+    if (!item.zigbee) {
       return res.status(400).json({ error: 'Devices are only available for zigbee-gateway items' })
     }
     res.json(getDevices(item.id))
@@ -238,7 +245,7 @@ router.post('/:id/zigbee/devices/:device/:state', async (req, res) => {
     return res.status(500).json({ error: `Config error: ${err.message}` })
   }
   if (!item) return res.status(404).json({ error: 'Item not found' })
-  if (item.management?.type !== 'zigbee-gateway') {
+  if (!item.zigbee) {
     return res.status(400).json({ error: 'Switches are only available for zigbee-gateway items' })
   }
   const action = `power-${state} (test)`

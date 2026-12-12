@@ -1,4 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import DeleteButton from './DeleteButton'
+import ZigbeeSwitchList from './ZigbeeSwitchList'
 import { EmojiMenu } from './EmojiPicker'
 import { securityGet } from '../hooks/useSecurity'
 import { OS_OPTIONS, OS_LABELS } from '../data/osOptions'
@@ -111,7 +113,8 @@ function emptyForm() {
     mgmtStorageWarnings: [],
     mgmtStorageMonitoring: [],
     mgmtComposeDir: '', mgmtComposeFile: '', mgmtComposeService: '',
-    mgmtTokenFile: '', mgmtSwitches: [],
+    mgmtTokenFile: '',
+    psEnabled: false, psGatewayId: '', psDevice: '',
   }
 }
 
@@ -146,8 +149,10 @@ function itemToForm(item) {
     mgmtComposeDir: m?.composeDir || '',
     mgmtComposeFile: m?.composeFile || '',
     mgmtComposeService: m?.composeService || '',
-    mgmtTokenFile: m?.tokenFile || '',
-    mgmtSwitches: (m?.switches || []).map(sw => ({ device: sw.device, name: sw.name || '', serverId: sw.serverId || '' })),
+    mgmtTokenFile: item.zigbeeConfig?.tokenFile || '',
+    psEnabled: !!item.powerSwitchConfig,
+    psGatewayId: item.powerSwitchConfig?.gatewayId || '',
+    psDevice: item.powerSwitchConfig?.device || '',
   }
 }
 
@@ -157,29 +162,31 @@ function formToBody(form, isEdit, savedImage) {
     name: form.name.trim(),
     category: form.category,
   }
-  if (form.url.trim()) body.url = form.url.trim()
+  // A workplace only has the main sheet: no URL, health check, security sources or management
+  const isWorkplace = form.category === 'workplace'
+  if (!isWorkplace && form.url.trim()) body.url = form.url.trim()
   if (!isEdit && form.id.trim()) body.id = form.id.trim()
   if (form.description.trim()) body.description = form.description.trim()
-  if (form.healthCheck.trim()) body.health_check = form.healthCheck.trim()
+  if (!isWorkplace && form.healthCheck.trim()) body.health_check = form.healthCheck.trim()
   if (form.iconType === 'emoji' && form.iconEmoji) body.icon_emoji = form.iconEmoji
   if (form.iconType === 'upload') body.icon_image = form.iconImage || savedImage
   if (form.iconType !== 'emoji' && form.iconInvertDark) body.icon_invert_dark = true
   body.tags = form.tags.split(',').map(t => t.trim()).filter(Boolean)
-  body.security_sources = splitList(form.securitySources)
+  body.security_sources = isWorkplace ? [] : splitList(form.securitySources)
+  // The plug that powers the item (Switch sheet)
+  if (canHavePowerSwitch(form) && form.psEnabled) {
+    body.power_switch = { gateway_id: form.psGatewayId, device: form.psDevice.trim() }
+  }
+  if (isWorkplace) return body
+
+  // Zigbee2MQTT settings (Switches sheet) of a gateway, next to its remote management
+  if (form.category === 'zigbee-gateway') {
+    body.zigbee = {}
+    if (form.mgmtTokenFile.trim()) body.zigbee.token_file = SECRETS_PREFIX + form.mgmtTokenFile.trim()
+  }
 
   if (form.mgmtType !== 'none') {
-    if (form.mgmtType === 'zigbee-gateway') {
-      body.management = {
-        type: 'zigbee-gateway',
-        switches: filledSwitches(form).map(sw => {
-          const entry = { device: sw.device.trim() }
-          if (sw.name.trim()) entry.name = sw.name.trim()
-          if (sw.serverId) entry.server_id = sw.serverId
-          return entry
-        }),
-      }
-      if (form.mgmtTokenFile.trim()) body.management.token_file = SECRETS_PREFIX + form.mgmtTokenFile.trim()
-    } else if (form.mgmtType === 'ssh-compose') {
+    if (form.mgmtType === 'ssh-compose') {
       body.management = {
         type: 'ssh-compose',
         server_id: form.mgmtServerId,
@@ -233,28 +240,12 @@ function filledStorageMonitoring(form) {
   return form.mgmtStorageMonitoring.filter(e => e.path.trim() || String(e.maxGb).trim())
 }
 
-function filledSwitches(form) {
-  return form.mgmtSwitches.filter(sw => sw.device.trim() || sw.name.trim() || sw.serverId)
-}
-
 // Same rules as the backend: Zigbee2MQTT friendly names without "/"
 const ZIGBEE_DEVICE_RE = /^[A-Za-z0-9 _.-]{1,64}$/
 
-function validateSwitches(form) {
-  const devices = new Set()
-  const servers = new Set()
-  for (const sw of filledSwitches(form)) {
-    const device = sw.device.trim()
-    if (!device) return 'Enter a device name'
-    if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) return `${device}: letters, numbers, spaces, . - _ only`
-    if (devices.has(device)) return `${device} is listed twice`
-    devices.add(device)
-    if (sw.serverId) {
-      if (servers.has(sw.serverId)) return 'A server can only be powered by one switch'
-      servers.add(sw.serverId)
-    }
-  }
-  return null
+// Servers (SSH server management) and workplaces can be powered by a zigbee plug
+function canHavePowerSwitch(form) {
+  return form.category === 'workplace' || form.mgmtType === 'ssh-server'
 }
 
 // Same rules as the backend: the path is quoted in shell / PowerShell commands
@@ -288,7 +279,13 @@ function validateStorageWarnings(form) {
   return null
 }
 
-const TABS = [['main', 'Main'], ['mgmt', 'Remote Mgmt.'], ['monitoring', 'Monitoring'], ['security', 'Security']]
+const TABS = [
+  ['main', 'Main'], ['switches', 'Switches'], ['switch', 'Switch'], ['mgmt', 'Remote Mgmt.'],
+  ['monitoring', 'Monitoring'], ['security', 'Security'],
+]
+
+const SWITCHES_ERROR_KEYS = ['mgmtTokenFile', 'zigbee.token_file']
+const SWITCH_ERROR_KEYS = ['psGatewayId', 'psDevice', 'power_switch']
 
 const MONITORING_ERROR_KEYS = [
   'mgmtCheckInterval', 'mgmtCpuWarning', 'mgmtMemoryWarning', 'mgmtStorageWarnings', 'mgmtStorageMonitoring',
@@ -299,6 +296,8 @@ const MONITORING_ERROR_KEYS = [
 // Sheet that shows the field of an error key
 function tabOfErrorKey(key) {
   if (MONITORING_ERROR_KEYS.includes(key)) return 'monitoring'
+  if (SWITCHES_ERROR_KEYS.includes(key)) return 'switches'
+  if (SWITCH_ERROR_KEYS.includes(key)) return 'switch'
   if (key === 'securitySources' || key === 'security_sources') return 'security'
   return key.startsWith('mgmt') || key.startsWith('management') ? 'mgmt' : 'main'
 }
@@ -313,14 +312,17 @@ function tabForErrors(errs) {
 function validateForm(form, savedImage) {
   const errs = {}
   if (!form.name.trim()) errs.name = 'Required'
-  if (!form.url.trim() && form.mgmtType !== 'ssh-server') errs.url = 'Required'
+  if (!form.url.trim() && form.mgmtType !== 'ssh-server' && form.category !== 'workplace') errs.url = 'Required'
   if (form.iconType === 'emoji' && !form.iconEmoji) errs.iconEmoji = 'Select an emoji'
   if (form.iconType === 'upload' && !(form.iconImage || savedImage)) errs.iconImage = 'Choose an image'
+  if (canHavePowerSwitch(form) && form.psEnabled) {
+    const device = form.psDevice.trim()
+    if (!form.psGatewayId) errs.psGatewayId = 'Choose a gateway'
+    if (!device) errs.psDevice = 'Required'
+    else if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) errs.psDevice = 'Letters, numbers, spaces, . - _ only'
+  }
   if (form.mgmtType !== 'none') {
-    if (form.mgmtType === 'zigbee-gateway') {
-      const swErr = validateSwitches(form)
-      if (swErr) errs.mgmtSwitches = swErr
-    } else if (form.mgmtType === 'ssh-compose') {
+    if (form.mgmtType === 'ssh-compose') {
       if (!form.mgmtServerId) errs.mgmtServerId = 'Required'
       if (!form.mgmtComposeDir.trim()) errs.mgmtComposeDir = 'Required'
     } else {
@@ -543,27 +545,21 @@ function StorageMonitoringEditor({ rows, onChange, error }) {
 }
 
 // Small on/off toggle to test a switch right from the form
-function TestToggle({ row, devices, servers, canTest, onTest, onResult }) {
+// Test toggle for a plug: switches it directly, without the shutdown sequence of the card's power button
+function TestToggle({ device, devices, disabledReason: reason, blockOff, onTest, onResult }) {
   const [busy, setBusy] = useState(false)
-  const device = row.device.trim()
   const known = devices.find(d => d.name === device)
   const on = known?.state === 'ON'
-  const disabledReason = !canTest ? 'Save the gateway first to test switches'
-    : !device ? 'Enter a device name'
-    : !known ? `"${device}" is not a switch known to the gateway`
-    : null
+  const disabledReason = reason
+    || (!device ? 'Enter a device name' : !known ? `"${device}" is not a switch known to the gateway` : null)
 
   async function toggle() {
     const target = on ? 'off' : 'on'
-    const server = row.serverId && servers.find(s => s.id === row.serverId)
-    if (target === 'off' && server?.status === 'online') {
-      onResult(`${server.name} is online – use the power button on its card, it shuts the server down first`, true)
-      return
-    }
+    if (target === 'off' && blockOff) { onResult(blockOff, true); return }
     setBusy(true)
     try {
       await onTest(device, target)
-      onResult(`${row.name.trim() || device} switched ${target}`, false)
+      onResult(`${device} switched ${target}`, false)
     } catch (e) {
       onResult(e.message, true)
     } finally {
@@ -587,89 +583,102 @@ function TestToggle({ row, devices, servers, canTest, onTest, onResult }) {
   )
 }
 
-// Zigbee power switches of a gateway: Zigbee2MQTT device, optional label and the server it powers
-function ZigbeeSwitchesEditor({ rows, onChange, servers, devices, canTest, onTest, error }) {
-  const rowInput = inputClass(false).replace('w-full ', '')
-  const [testResult, setTestResult] = useState(null) // { msg, isError }
+const SMALL_BUTTON = 'text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
 
-  function update(idx, key, value) {
-    onChange(rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)))
+// Switch sheet of a server / workplace: the zigbee plug (gateway + device) that powers it
+function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, errors }) {
+  const [testResult, setTestResult] = useState(null) // { msg, isError }
+  const gatewayName = gateways.find(g => g.id === form.psGatewayId)?.name
+
+  if (!form.psEnabled) {
+    return (
+      <div className="flex flex-col gap-3 items-start">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          No power switch connected. Connect a Zigbee plug to get a power button on this item&apos;s card
+          {form.mgmtType === 'ssh-server' && '; switching it off shuts the server down over SSH first'}.
+        </p>
+        {gateways.length === 0
+          ? <p className="text-xs text-amber-700 dark:text-amber-400">Add a &quot;Tool: Zigbee&quot; item (Zigbee2MQTT gateway) first.</p>
+          : (
+            <button
+              type="button"
+              className={SMALL_BUTTON}
+              onClick={() => {
+                set('psEnabled', true)
+                if (!form.psGatewayId && gateways.length === 1) set('psGatewayId', gateways[0].id)
+              }}
+            >
+              + Add switch
+            </button>
+          )}
+      </div>
+    )
   }
 
   return (
-    <Field label="Switches" error={error}>
-      <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
-        Zigbee2MQTT friendly name of each plug. A plug linked to a server gets a power button on the server's card;
-        switching it off shuts the server down over SSH first.
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        The Zigbee plug that powers this item. Its card gets a power button
+        {form.mgmtType === 'ssh-server' && '; switching off shuts the server down over SSH first'}.
       </p>
-      {rows.length > 0 && (
-        <div className="flex flex-col gap-1.5 mb-2">
-          {rows.map((row, idx) => (
-            <div key={idx} className="flex items-center gap-2">
-              <input
-                className={`${rowInput} flex-1 min-w-0`}
-                value={row.device}
-                onChange={e => update(idx, 'device', e.target.value)}
-                placeholder="Steckdose4"
-                aria-label="Device"
-                list="zigbee-devices"
-              />
-              <input
-                className={`${rowInput} flex-1 min-w-0`}
-                value={row.name}
-                onChange={e => update(idx, 'name', e.target.value)}
-                placeholder="Label (optional)"
-                aria-label="Label"
-              />
-              <select
-                className={`${rowInput} flex-1 min-w-0`}
-                value={row.serverId}
-                onChange={e => update(idx, 'serverId', e.target.value)}
-                aria-label="Powers server"
-              >
-                <option value="">No server</option>
-                {servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <TestToggle
-                row={row}
-                devices={devices}
-                servers={servers}
-                canTest={canTest}
-                onTest={onTest}
-                onResult={(msg, isError) => setTestResult({ msg, isError })}
-              />
-              <button
-                type="button"
-                onClick={() => onChange(rows.filter((_, i) => i !== idx))}
-                title="Remove"
-                className="text-gray-400 hover:text-red-500 text-sm leading-none px-1"
-              >
-                ✕
-              </button>
-            </div>
-          ))}
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Gateway" required error={errors.psGatewayId}>
+          <select
+            className={inputClass(errors.psGatewayId)}
+            value={form.psGatewayId}
+            onChange={e => set('psGatewayId', e.target.value)}
+            aria-label="Gateway"
+          >
+            <option value="">Select a gateway…</option>
+            {gateways.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Device" required error={errors.psDevice}>
+          <div className="flex items-center gap-2">
+            <input
+              className={inputClass(errors.psDevice)}
+              value={form.psDevice}
+              onChange={e => set('psDevice', e.target.value)}
+              placeholder="Steckdose4"
+              aria-label="Device"
+              list="zigbee-devices"
+            />
+            <TestToggle
+              device={form.psDevice.trim()}
+              devices={devices}
+              disabledReason={form.psGatewayId ? null : 'Choose a gateway first'}
+              blockOff={blockOff}
+              onTest={onTest}
+              onResult={(msg, isError) => setTestResult({ msg, isError })}
+            />
+          </div>
           <datalist id="zigbee-devices">
             {devices.map(d => <option key={d.name} value={d.name} />)}
           </datalist>
-        </div>
-      )}
+        </Field>
+      </div>
+      <p className="text-xs text-gray-400 dark:text-gray-500">
+        Device = Zigbee2MQTT friendly name{gatewayName ? ` on ${gatewayName}` : ''}. The toggle tests the plug right away.
+      </p>
       {testResult && (
-        <p className={`text-xs mb-2 ${testResult.isError ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+        <p className={`text-xs ${testResult.isError ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
           {testResult.msg}
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => onChange([...rows, { device: '', name: '', serverId: '' }])}
-        className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-      >
-        + Add switch
-      </button>
-    </Field>
+      <div>
+        <button
+          type="button"
+          className={`${SMALL_BUTTON} hover:text-red-600 dark:hover:text-red-400`}
+          onClick={() => { set('psEnabled', false); setTestResult(null) }}
+        >
+          Remove switch
+        </button>
+      </div>
+    </div>
   )
 }
 
-export default function ItemFormModal({ item, token, icon, onReloadIcon, servers = [], onSave, onSaveCopy, onClose }) {
+export default function ItemFormModal({ item, token, icon, onReloadIcon, servers = [], gateways = [], onSave, onSaveCopy, onDelete, onClose }) {
   const isEdit = !!item
   const [form, setForm] = useState(isEdit ? itemToForm(item) : emptyForm())
   const [idTouched, setIdTouched] = useState(isEdit)
@@ -683,9 +692,15 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   const [iconReload, setIconReload] = useState({ loading: false, message: null })
   const [knownMounts, setKnownMounts] = useState([])
   const [tabState, setTab] = useState('main')
-  // The Monitoring sheet only exists for SSH servers
-  const visibleTabs = TABS.filter(([t]) => t !== 'monitoring' || form.mgmtType === 'ssh-server')
-  const tab = visibleTabs.some(([t]) => t === tabState) ? tabState : 'mgmt'
+  // Monitoring only exists for SSH servers, Switches (connected plugs) for zigbee gateways,
+  // Switch (the plug that powers the item) for SSH servers and workplaces; a workplace has no other sheets
+  const visibleTabs = form.category === 'workplace'
+    ? TABS.filter(([t]) => t === 'main' || t === 'switch')
+    : TABS.filter(([t]) => (t !== 'monitoring' || form.mgmtType === 'ssh-server')
+      && (t !== 'switch' || form.mgmtType === 'ssh-server')
+      && (t !== 'switches' || form.category === 'zigbee-gateway'))
+  const tab = visibleTabs.some(([t]) => t === tabState) ? tabState
+    : visibleTabs.some(([t]) => t === 'mgmt') && tabState === 'monitoring' ? 'mgmt' : 'main'
 
   // Remember the dialog height while the Main sheet is shown, so the other sheet keeps
   // that height instead of making the dialog jump (it scrolls if it needs more room).
@@ -707,22 +722,23 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
     return () => { cancelled = true }
   }, [isSshServerItem, item?.id, token])
 
-  // For existing gateways, suggest the switch devices Zigbee2MQTT knows
+  // Switch sheet: suggest the switch devices the chosen gateway knows (with their state, for the test toggle)
   const [zigbeeDevices, setZigbeeDevices] = useState([])
-  const isGatewayItem = isEdit && item.managementInfo?.type === 'zigbee-gateway'
+  const psGatewayId = form.psEnabled ? form.psGatewayId : ''
   useEffect(() => {
-    if (!isGatewayItem || !token) return
+    setZigbeeDevices([])
+    if (!psGatewayId || !token) return
     let cancelled = false
-    fetch(`api/items/${item.id}/zigbee/devices`, { headers: { Authorization: `Basic ${token}` } })
+    fetch(`api/items/${psGatewayId}/zigbee/devices`, { headers: { Authorization: `Basic ${token}` } })
       .then(res => (res.ok ? res.json() : null))
       .then(data => { if (data && !cancelled) setZigbeeDevices(data.devices || []) })
       .catch(() => { /* suggestions are optional */ })
     return () => { cancelled = true }
-  }, [isGatewayItem, item?.id, token])
+  }, [psGatewayId, token])
 
-  // Test toggle: switches the device on the saved gateway and updates the shown state
+  // Test toggle: switches the device on the chosen gateway and updates the shown state
   async function testZigbeeSwitch(device, state) {
-    const res = await fetch(`api/items/${item.id}/zigbee/devices/${encodeURIComponent(device)}/${state}`, {
+    const res = await fetch(`api/items/${psGatewayId}/zigbee/devices/${encodeURIComponent(device)}/${state}`, {
       method: 'POST',
       headers: { Authorization: `Basic ${token}` },
     })
@@ -731,11 +747,10 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
     setZigbeeDevices(list => list.map(d => (d.name === device ? { ...d, state: body.state } : d)))
   }
 
-  // Category zigbee-gateway always goes with management type zigbee-gateway
+  // A workplace has no remote management
   function setCategory(category) {
     set('category', category)
-    if (category === 'zigbee-gateway') set('mgmtType', 'zigbee-gateway')
-    else if (form.mgmtType === 'zigbee-gateway') set('mgmtType', 'none')
+    if (category === 'workplace') set('mgmtType', 'none')
   }
 
   // Auto-fill ID from name while the user hasn't manually edited it
@@ -755,7 +770,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   // switched from emoji, changed URL) load a preview for the current form values.
   const iconMatchesSaved = isEdit && !item.iconEmoji && !item.iconImageId
     && form.url.trim() === (item.url || '') && form.healthCheck.trim() === (item.healthCheck || '')
-  const previewKey = form.iconType === 'favicon' && !iconMatchesSaved && form.url.trim()
+  const previewKey = form.iconType === 'favicon' && !iconMatchesSaved && form.category !== 'workplace' && form.url.trim()
     ? JSON.stringify([form.url.trim(), form.healthCheck.trim()])
     : null
   const [preview, setPreview] = useState({ key: null, icon: null, loading: false })
@@ -883,6 +898,11 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
   // Servers with ssh-server management are the ones usable as compose targets
   const sshServers = servers.filter(s => s.managementInfo?.type === 'ssh-server')
+  // The card's power button shuts an online server down first; the test toggle does not
+  const blockOff = isEdit && form.mgmtType === 'ssh-server' && item.managementInfo?.type === 'ssh-server' && item.status === 'online'
+    ? `${item.name} is online – use the power button on its card, it shuts the server down first`
+    : null
+  const isWorkplace = form.category === 'workplace'
 
   const showSsh = form.mgmtType !== 'none'
   const showServerPicker = form.mgmtType === 'ssh-compose'
@@ -922,7 +942,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
               }`}
             >
-              {value === 'mgmt' && form.mgmtType === 'zigbee-gateway' ? 'Switches' : label}
+              {label}
               {tabHasErrors(value) && (
                 <span className="absolute top-1.5 right-0.5 w-1.5 h-1.5 rounded-full bg-red-500" title="Contains errors" />
               )}
@@ -979,6 +999,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
             </Field>
           </div>
 
+          {!isWorkplace && (
           <Field label="URL" required={form.mgmtType !== 'ssh-server'} error={err('url')}>
             <input
               className={inputClass(err('url'))}
@@ -987,8 +1008,9 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               placeholder="https://api.example.com"
             />
           </Field>
+          )}
 
-          {form.mgmtType !== 'ssh-server' && (
+          {form.mgmtType !== 'ssh-server' && !isWorkplace && (
             <Field label="Health check URL">
               <input
                 className={inputClass(false)}
@@ -1012,7 +1034,8 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
           {/* Icon */}
           <Field label="Icon" error={err('iconEmoji') || serverErrors.icon_emoji || err('iconImage') || serverErrors.icon_image}>
             <div className="flex items-center gap-4 mb-2">
-              {[['favicon', 'Favicon'], ['emoji', 'Emoji'], ['upload', 'Upload']].map(([value, label]) => (
+              {/* Without a URL there is no favicon: a workplace shows its first letter instead */}
+              {[['favicon', isWorkplace ? 'Letter' : 'Favicon'], ['emoji', 'Emoji'], ['upload', 'Upload']].map(([value, label]) => (
                 <label key={value} className="flex items-center gap-1.5 text-xs cursor-pointer text-gray-700 dark:text-gray-300">
                   <input
                     type="radio"
@@ -1029,7 +1052,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   {label}
                 </label>
               ))}
-              {form.iconType === 'favicon' && (iconMatchesSaved || previewKey) && (
+              {form.iconType === 'favicon' && !isWorkplace && (iconMatchesSaved || previewKey) && (
                 <div className="flex items-center gap-2">
                   {shownIcon
                     ? <img src={shownIcon} alt="App icon" className={`w-6 h-6 rounded-sm object-contain ${form.iconInvertDark ? 'dark:invert' : ''}`} />
@@ -1124,36 +1147,50 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
           </Field>
           </>)}
 
-          {/* Remote management sheet */}
-          {tab === 'mgmt' && form.mgmtType === 'zigbee-gateway' && (
+          {/* Switches sheet (zigbee gateways) */}
+          {tab === 'switches' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-gray-500 dark:text-gray-400">
               Zigbee2MQTT gateway: the dashboard connects to the WebSocket API at the item URL + <code>/api</code>.
             </p>
-            <Field label="Auth token file" error={serverErrors['management.token_file']}>
+            <Field label="Auth token file" error={serverErrors['zigbee.token_file']}>
               <div className="flex items-center gap-1">
                 <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">secrets/</span>
                 <input
-                  className={inputClass(serverErrors['management.token_file'])}
+                  className={inputClass(serverErrors['zigbee.token_file'])}
                   value={form.mgmtTokenFile}
                   onChange={e => set('mgmtTokenFile', e.target.value)}
                   placeholder="z2m_token  (optional — only if frontend auth_token is set)"
                 />
               </div>
             </Field>
-            <ZigbeeSwitchesEditor
-              rows={form.mgmtSwitches}
-              onChange={rows => set('mgmtSwitches', rows)}
-              servers={sshServers}
-              devices={zigbeeDevices}
-              canTest={isGatewayItem}
-              onTest={testZigbeeSwitch}
-              error={errors.mgmtSwitches || serverErrors['management.switches']}
-            />
+            <Field label="Connected devices">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
+                Plugs are connected in the item they power: open a server (SSH server management) or workplace
+                item and add the plug on its <strong>Switch</strong> sheet.
+              </p>
+              {isEdit
+                ? <ZigbeeSwitchList item={item} readOnly />
+                : <p className="text-xs text-gray-400 dark:text-gray-500">Save the gateway first.</p>}
+            </Field>
           </div>
           )}
 
-          {tab === 'mgmt' && form.mgmtType !== 'zigbee-gateway' && (
+          {/* Switch sheet (servers, workplaces) */}
+          {tab === 'switch' && (
+            <PowerSwitchSheet
+              form={form}
+              set={set}
+              gateways={gateways.filter(g => g.id !== item?.id)}
+              devices={zigbeeDevices}
+              blockOff={blockOff}
+              onTest={testZigbeeSwitch}
+              errors={{ psGatewayId: err('psGatewayId'), psDevice: err('psDevice') || serverErrors.power_switch }}
+            />
+          )}
+
+          {/* Remote management sheet */}
+          {tab === 'mgmt' && (
           <div className="flex flex-col gap-3">
             <div>
               <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">Management type</p>
@@ -1365,6 +1402,15 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
         {/* Footer */}
         <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+          {isEdit && onDelete && (
+            <DeleteButton
+              item={item}
+              onDelete={async id => { await onDelete(id); onClose() }}
+              className="text-sm border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 rounded px-4 py-1.5 hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-50 transition-colors"
+            >
+              Delete
+            </DeleteButton>
+          )}
           {isEdit && (
             <button
               type="button"

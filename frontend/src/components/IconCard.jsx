@@ -10,6 +10,7 @@ const TILE_BG = {
   server: 'bg-purple-50 dark:bg-purple-950/50',
   tool: 'bg-amber-50 dark:bg-amber-950/50',
   'zigbee-gateway': 'bg-teal-50 dark:bg-teal-950/50',
+  workplace: 'bg-emerald-50 dark:bg-emerald-950/50',
 }
 
 // Fallback when an item has neither emoji nor favicon: first letter in the category color.
@@ -19,6 +20,7 @@ const FALLBACK_BG = {
   server: 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
   tool: 'bg-white/70 text-amber-700 dark:bg-gray-900/40 dark:text-amber-300',
   'zigbee-gateway': 'bg-white/70 text-teal-700 dark:bg-gray-900/40 dark:text-teal-300',
+  workplace: 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
 }
 
 const STATUS_LABEL = {

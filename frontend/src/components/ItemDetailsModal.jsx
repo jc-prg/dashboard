@@ -17,7 +17,7 @@ function Row({ label, value }) {
   )
 }
 
-const MGMT_TYPE_LABELS = { 'ssh-server': 'SSH Server', 'ssh-compose': 'SSH Compose', 'zigbee-gateway': 'Zigbee2MQTT' }
+const MGMT_TYPE_LABELS = { 'ssh-server': 'SSH Server', 'ssh-compose': 'SSH Compose' }
 
 // Used storage of the compose dir, measured on the server (du). null while loading.
 function useComposeStorage(item, token) {

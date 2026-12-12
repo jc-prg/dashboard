@@ -19,7 +19,8 @@ export default function PowerSwitchButton({ gatewayId, sw, onSwitch }) {
   const [loading, setLoading] = useState(false)
   const [toast, setToast] = useState(null) // { msg, isError }
 
-  const label = sw.name || sw.device
+  // the device name; the dialog adds the item it powers (sw.serverName)
+  const label = sw.device
   const state = sw.state // 'ON' | 'OFF' | null (unknown)
   const targets = state === 'ON' ? ['off'] : state === 'OFF' ? ['on'] : ['on', 'off']
   const title = !sw.available
