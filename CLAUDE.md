@@ -118,6 +118,7 @@ Category **`workplace`** (power, light etc.): only the main fields — no url, h
 Single-page React app with no router. State flow:
 - `App.jsx` holds auth state; renders `LoginForm` or `Dashboard`
 - `Dashboard.jsx` owns item list state via `useItems` hook and opens `ItemFormModal`
+- Dashboard filters (category, online only, tags) are kept per browser in localStorage (`dashboard.category`, `dashboard.filters`) via `hooks/useStoredState.js`; tags no item has any more are ignored
 - `useItems.js` — all API calls for items (fetch, create, update, delete, trigger action)
 - `useAuth.js` — stores the Basic auth token in sessionStorage
 

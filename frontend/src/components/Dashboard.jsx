@@ -15,12 +15,20 @@ import ComposeView from './ComposeView'
 import ServerDetailsModal from './ServerDetailsModal'
 import ItemDetailsModal from './ItemDetailsModal'
 import { FILTER_CATEGORIES, filterCategoryOf } from '../data/categories'
+import { useStoredState } from '../hooks/useStoredState'
 
 const CATEGORIES = ['all', ...FILTER_CATEGORIES]
 
+// Filters are kept in localStorage, so they survive a reload (per browser)
+const sanitizeCategory = c => (CATEGORIES.includes(c) ? c : undefined)
+const sanitizeFilters = f => (f && typeof f === 'object' ? {
+  onlineOnly: f.onlineOnly === true,
+  tags: Array.isArray(f.tags) ? f.tags.filter(t => typeof t === 'string') : [],
+} : undefined)
+
 export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark, toggleDark }) {
-  const [category, setCategory] = useState('all')
-  const [filters, setFilters] = useState({ onlineOnly: false, tags: [] })
+  const [category, setCategory] = useStoredState('dashboard.category', 'all', sanitizeCategory)
+  const [storedFilters, setFilters] = useStoredState('dashboard.filters', { onlineOnly: false, tags: [] }, sanitizeFilters)
   const [modal, setModal] = useState(null) // null | { item: null } | { item: <item> }
   const [detailsItem, setDetailsItem] = useState(null)
   const [itemDetailsItem, setItemDetailsItem] = useState(null)
@@ -53,6 +61,9 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   } = useItems(token, onLogout, isOnline, onTwoFactorRequired)
 
   const availableTags = [...new Set(items.flatMap(i => i.tags ?? []))].sort()
+  // a stored tag that no item has any more would hide everything (and has no checkbox to clear it)
+  const filters = items.length === 0 ? storedFilters
+    : { ...storedFilters, tags: storedFilters.tags.filter(t => availableTags.includes(t)) }
 
   const filtered = (category === 'all' ? items : items.filter((i) => filterCategoryOf(i.category) === category))
     .filter((i) => !filters.onlineOnly || i.status === 'online')
