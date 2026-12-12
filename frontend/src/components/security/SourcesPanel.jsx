@@ -23,8 +23,8 @@ export default function SourcesPanel({ token }) {
   const d = sources.data
   if (!d || d.available === false) return null
   return (
-    <div className="p-4 space-y-5">
-      <section>
+    <div id="security-sources" className="p-4 space-y-5">
+      <section id="security-sources-inputs">
         <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Inputs</h3>
         {d.sources.map(s => {
           const [icon, tone] = STATE[s.state] || STATE.missing
@@ -50,7 +50,7 @@ export default function SourcesPanel({ token }) {
         </p>
       </section>
 
-      <section>
+      <section id="security-sources-rules">
         <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Rules</h3>
         {d.rules.error && <p className="text-xs text-red-600 dark:text-red-400 mb-1">{d.rules.error}</p>}
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Loaded {formatTime(d.rules.loaded_at)} · {d.rules.classify.length} classification rules</p>
@@ -72,7 +72,7 @@ export default function SourcesPanel({ token }) {
         ))}
       </section>
 
-      <section>
+      <section id="security-sources-f2b">
         <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">fail2ban</h3>
         {f2b.data && f2b.data.available !== false && (
           f2b.data.state === 'missing' || f2b.data.state === 'invalid'

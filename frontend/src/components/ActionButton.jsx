@@ -1,18 +1,16 @@
 import { useState } from 'react'
 
+const RESTART_ICON = (
+  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="1 4 1 10 7 10" />
+    <path d="M3.51 15a9 9 0 1 0 .49-3.51" />
+  </svg>
+)
+
+// Server reboot uses the restart arrow of compose items; the power icon belongs to the zigbee power switch
 const ACTION_ICONS = {
-  restart: (
-    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="1 4 1 10 7 10" />
-      <path d="M3.51 15a9 9 0 1 0 .49-3.51" />
-    </svg>
-  ),
-  reboot: (
-    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M18.36 6.64A9 9 0 1 1 5.64 5.64" />
-      <line x1="12" y1="2" x2="12" y2="12" />
-    </svg>
-  ),
+  restart: RESTART_ICON,
+  reboot: RESTART_ICON,
   start: (
     <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none">
       <polygon points="5 3 19 12 5 21 5 3" />

@@ -12,9 +12,9 @@ const PROFILES = {
   'Emergencies only': () => ({ min_severity: 'high', immediate_severity: 'high', digest_enabled: false, quiet_hours: '' }),
 }
 
-function Switch({ label, checked, onChange }) {
+function Switch({ id, label, checked, onChange }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+    <button id={id} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
       className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full align-middle transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${checked ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
       <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
     </button>
@@ -115,8 +115,8 @@ export default function AlertSettings({ token, onAlert }) {
   }
 
   return (
-    <div className="p-4 space-y-6 max-w-4xl">
-      <section className="space-y-2">
+    <div id="security-settings" className="p-4 space-y-6 max-w-4xl">
+      <section id="security-settings-mail" className="space-y-2">
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Mail delivery</h3>
         <MailStatus data={data} />
         <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -125,16 +125,16 @@ export default function AlertSettings({ token, onAlert }) {
         </p>
         <p className="text-xs text-gray-400">Links in the mails point to {data.dashboard_url} (SEC_DASHBOARD_URL). Mails never contain ips, user names or paths.</p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          <select aria-label="Test severity" value={testSeverity} onChange={e => setTestSeverity(e.target.value)} className={input}>
+          <select id="security-settings-test-severity-select" aria-label="Test severity" value={testSeverity} onChange={e => setTestSeverity(e.target.value)} className={input}>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-          <button onClick={sendTest} disabled={!data.mail_enabled || test?.busy}
+          <button id="security-settings-test-mail-btn" onClick={sendTest} disabled={!data.mail_enabled || test?.busy}
             className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
             {test?.busy ? 'Sending…' : 'Send test mail'}
           </button>
           {test?.sent && (
             <span className="text-xs text-green-700 dark:text-green-400">
-              Sent – the link opens <button onClick={() => onAlert(test.alert_id)} className="underline">test alert #{test.alert_id}</button>.
+              Sent – the link opens <button id="security-settings-test-alert-link" onClick={() => onAlert(test.alert_id)} className="underline">test alert #{test.alert_id}</button>.
             </span>
           )}
           {test && test.sent === false && <span className="text-xs text-red-600">Failed: {test.error}</span>}
@@ -142,23 +142,23 @@ export default function AlertSettings({ token, onAlert }) {
         </div>
       </section>
 
-      <section>
+      <section id="security-settings-rules-general">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-gray-900 dark:text-white">When to mail</h3>
-          <span className="flex flex-wrap gap-1 text-xs">
+          <span id="security-settings-profiles" className="flex flex-wrap gap-1 text-xs">
             Profile:
             {Object.entries(PROFILES).map(([name, p]) => (
-              <button key={name} onClick={() => setForm(f => ({ ...f, ...p(f) }))} className="text-blue-600 dark:text-blue-400 hover:underline">{name}</button>
+              <button key={name} id={`security-settings-profile-${name.replace(/\(.*\)/, '').trim().toLowerCase().replace(/\s+/g, '-')}-btn`} onClick={() => setForm(f => ({ ...f, ...p(f) }))} className="text-blue-600 dark:text-blue-400 hover:underline">{name}</button>
             ))}
           </span>
         </div>
         <Row label="Minimum severity" hint="Below: no mail, dashboard only." error={fieldErrors.min_severity}>
-          <select aria-label="Minimum severity" value={form.min_severity} onChange={e => set('min_severity', e.target.value)} className={input}>
+          <select id="security-settings-min-severity-select" aria-label="Minimum severity" value={form.min_severity} onChange={e => set('min_severity', e.target.value)} className={input}>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </Row>
         <Row label="Immediate mail from" hint="From this severity on a mail at once, below it the daily digest." error={fieldErrors.immediate_severity}>
-          <select aria-label="Immediate mail from" value={form.immediate_severity} onChange={e => set('immediate_severity', e.target.value)} className={input}>
+          <select id="security-settings-immediate-severity-select" aria-label="Immediate mail from" value={form.immediate_severity} onChange={e => set('immediate_severity', e.target.value)} className={input}>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </Row>
@@ -166,12 +166,12 @@ export default function AlertSettings({ token, onAlert }) {
           hint={form.digest_enabled ? 'Local time. Alerts below “Immediate mail from” are collected for it.' : 'Off: alerts below “Immediate mail from” are not mailed, only shown in the dashboard.'}
           error={fieldErrors.digest_time || fieldErrors.digest_enabled}>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Switch label="Daily digest" checked={!!form.digest_enabled}
+            <Switch id="security-settings-digest-switch" label="Daily digest" checked={!!form.digest_enabled}
               onChange={on => setForm(f => ({ ...f, ...(on ? digestOn(f) : { digest_enabled: false }) }))} />
-            <input aria-label="Digest time" value={form.digest_time} onChange={e => set('digest_time', e.target.value)} placeholder="07:30"
+            <input id="security-settings-digest-time-input" aria-label="Digest time" value={form.digest_time} onChange={e => set('digest_time', e.target.value)} placeholder="07:30"
               disabled={!form.digest_enabled} className={`${input} w-24 disabled:opacity-50`} />
             <label className={`text-sm text-gray-600 dark:text-gray-300 ${form.digest_enabled ? '' : 'opacity-50'}`}>
-              <input type="checkbox" checked={form.digest_empty} disabled={!form.digest_enabled}
+              <input id="security-settings-digest-empty-checkbox" type="checkbox" checked={form.digest_empty} disabled={!form.digest_enabled}
                 onChange={e => set('digest_empty', e.target.checked)} className="mr-1" />
               also when all is quiet (a missing digest means something is wrong)
             </label>
@@ -179,17 +179,17 @@ export default function AlertSettings({ token, onAlert }) {
           {data.digest?.sent_at && <span className="block text-xs text-gray-400 mt-0.5">Last digest {formatTime(data.digest.sent_at, { seconds: false })}</span>}
         </Row>
         <Row label="Quiet hours" hint="e.g. 22:00-07:00 – only critical alerts come at once, the rest when the quiet hours end." error={fieldErrors.quiet_hours}>
-          <input aria-label="Quiet hours" value={form.quiet_hours} onChange={e => set('quiet_hours', e.target.value)} placeholder="22:00-07:00" className={`${input} w-32`} />
+          <input id="security-settings-quiet-hours-input" aria-label="Quiet hours" value={form.quiet_hours} onChange={e => set('quiet_hours', e.target.value)} placeholder="22:00-07:00" className={`${input} w-32`} />
         </Row>
         <Row label="Cooldown (minutes)" hint="The same alert (rule + ip/user) at most once per cooldown." error={fieldErrors.cooldown_min}>
-          <input aria-label="Cooldown" type="number" min="0" max="1440" value={form.cooldown_min} onChange={e => set('cooldown_min', Number(e.target.value))} className={`${input} w-24`} />
+          <input id="security-settings-cooldown-input" aria-label="Cooldown" type="number" min="0" max="1440" value={form.cooldown_min} onChange={e => set('cooldown_min', Number(e.target.value))} className={`${input} w-24`} />
         </Row>
         <Row label="Max. mails per hour" hint="Storm protection: above it one summary mail, single mails pause for the rest of the hour." error={fieldErrors.max_per_hour}>
-          <input aria-label="Max mails per hour" type="number" min="1" max="100" value={form.max_per_hour} onChange={e => set('max_per_hour', Number(e.target.value))} className={`${input} w-24`} />
+          <input id="security-settings-max-per-hour-input" aria-label="Max mails per hour" type="number" min="1" max="100" value={form.max_per_hour} onChange={e => set('max_per_hour', Number(e.target.value))} className={`${input} w-24`} />
         </Row>
       </section>
 
-      <section>
+      <section id="security-settings-per-rule">
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Per rule</h3>
         <p className="text-xs text-gray-400 mb-2">Changes only the mail decision; the alert itself keeps the severity of the rule.</p>
         <div className="text-sm">
@@ -216,9 +216,9 @@ export default function AlertSettings({ token, onAlert }) {
         </div>
       </section>
 
-      <div className="flex items-center gap-3 sticky bottom-0 bg-white dark:bg-gray-800 py-2">
-        <button onClick={save} disabled={busy || !dirty} className="text-sm px-4 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Save</button>
-        {dirty && <button onClick={() => { setForm(data.values); setRules(data.rule_overrides || {}); setFieldErrors({}) }} className="text-sm text-gray-500">Discard</button>}
+      <div id="security-settings-footer" className="flex items-center gap-3 sticky bottom-0 bg-white dark:bg-gray-800 py-2">
+        <button id="security-settings-save-btn" onClick={save} disabled={busy || !dirty} className="text-sm px-4 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Save</button>
+        {dirty && <button id="security-settings-discard-btn" onClick={() => { setForm(data.values); setRules(data.rule_overrides || {}); setFieldErrors({}) }} className="text-sm text-gray-500">Discard</button>}
         {message && <span className="text-xs text-gray-600 dark:text-gray-300">{message}</span>}
         {data.overridden?.length > 0 && <span className="text-xs text-gray-400 ml-auto">Overrides .env: {data.overridden.join(', ')}</span>}
       </div>

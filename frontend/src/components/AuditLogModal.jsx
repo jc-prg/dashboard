@@ -70,11 +70,12 @@ export default function AuditLogModal({ token, onClose }) {
   }, [token])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white">Action log</h2>
+    <div id="audit-log-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
+      <div id="audit-log-dialog" className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+        <div id="audit-log-header" className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <h2 id="audit-log-title" className="text-base font-semibold text-gray-900 dark:text-white">Action log</h2>
           <button
+            id="audit-log-close-btn"
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none"
           >
@@ -82,12 +83,12 @@ export default function AuditLogModal({ token, onClose }) {
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1">
+        <div id="audit-log-list" className="overflow-y-auto flex-1">
           {entries === null && !error && (
             <p className="text-center text-sm text-gray-400 dark:text-gray-500 py-10">Loading…</p>
           )}
           {error && (
-            <p className="text-center text-sm text-red-500 py-10">Error: {error}</p>
+            <p id="audit-log-error" className="text-center text-sm text-red-500 py-10">Error: {error}</p>
           )}
           {entries && entries.length === 0 && (
             <p className="text-center text-sm text-gray-400 dark:text-gray-500 py-10">No actions recorded yet.</p>

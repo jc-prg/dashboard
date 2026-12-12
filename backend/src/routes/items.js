@@ -10,6 +10,9 @@ const { getServerDetails, fetchComposeStorage, getWarnings, needsWarningPoll, re
 const { getIcon, reloadIcon, previewIcon, pruneIcons } = require('../icons')
 const { getSecurityWarnings } = require('../securityAlerts')
 const { gatewayInfo, powerSwitchInfo, getDevices, syncGateways, testSwitch } = require('../zigbee')
+const { normalizeDays } = require('../powerSchedule')
+const { getPowerHistory } = require('../powerHistory')
+const { getHook, createHook, removeHook, pruneHooks } = require('../switchHooks')
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -50,7 +53,11 @@ function managementInfo(mgmt) {
 
 // Connect/disconnect zigbee gateways right after a config change (not only on the next sync tick)
 function resyncGateways() {
-  try { syncGateways(loadConfig()) } catch {}
+  try {
+    const items = loadConfig()
+    syncGateways(items)
+    pruneHooks(items) // webhook keys of items without a power switch
+  } catch {}
 }
 
 function safeLoadConfig() {
@@ -99,9 +106,13 @@ function toResponse(item, allItems = safeLoadConfig()) {
     checkedAt: s.checkedAt,
     warnings: [...getWarnings(item), ...getSecurityWarnings(item)],
     zigbee: gatewayInfo(item, allItems),
-    powerSwitch,
+    powerSwitch: powerSwitch ? { ...powerSwitch, hasPowerHistory: !!getPowerHistory()?.hasHistory(item.id) } : null,
     // saved plug link for the edit form (powerSwitch is null while the gateway is missing)
-    powerSwitchConfig: item.power_switch ? { gatewayId: item.power_switch.gateway_id, device: item.power_switch.device } : null,
+    powerSwitchConfig: item.power_switch ? {
+      gatewayId: item.power_switch.gateway_id,
+      device: item.power_switch.device,
+      schedule: (item.power_switch.schedule || []).map(e => ({ time: e.time, days: normalizeDays(e.days), action: e.action })),
+    } : null,
   }
 }
 
@@ -228,6 +239,63 @@ router.get('/:id/zigbee/devices', (req, res) => {
       return res.status(400).json({ error: 'Devices are only available for zigbee-gateway items' })
     }
     res.json(getDevices(item.id))
+  } catch (err) {
+    res.status(500).json({ error: sanitizeError(err.message) })
+  }
+})
+
+// Recorded power consumption of an item powered by a zigbee plug (?hours=1…168)
+router.get('/:id/power-history', (req, res) => {
+  try {
+    const item = loadConfig().find(i => i.id === req.params.id)
+    if (!item) return res.status(404).json({ error: 'Item not found' })
+    if (!item.power_switch) return res.status(400).json({ error: 'Item has no power switch' })
+    const history = getPowerHistory()
+    if (!history) return res.json({ available: false })
+    res.json(history.query(item.id, req.query.hours))
+  } catch (err) {
+    res.status(500).json({ error: sanitizeError(err.message) })
+  }
+})
+
+// Webhook key of an item's power switch (Switch sheet): GET shows it, POST creates/replaces, DELETE removes
+function hookItem(req, res) {
+  let item
+  try {
+    item = loadConfig().find(i => i.id === req.params.id)
+  } catch (err) {
+    res.status(500).json({ error: `Config error: ${sanitizeError(err.message)}` })
+    return null
+  }
+  if (!item) { res.status(404).json({ error: 'Item not found' }); return null }
+  if (!item.power_switch) { res.status(400).json({ error: 'Save a power switch for this item first' }); return null }
+  return item
+}
+
+router.get('/:id/switch-hook', (req, res) => {
+  const item = hookItem(req, res)
+  if (!item) return
+  res.json({ hook: getHook(item.id) })
+})
+
+router.post('/:id/switch-hook', (req, res) => {
+  const item = hookItem(req, res)
+  if (!item) return
+  try {
+    const hook = createHook(item.id)
+    append({ type: 'action', itemId: item.id, itemName: item.name, action: 'webhook key created', success: true })
+    res.json({ hook })
+  } catch (err) {
+    res.status(500).json({ error: sanitizeError(err.message) })
+  }
+})
+
+router.delete('/:id/switch-hook', (req, res) => {
+  const item = hookItem(req, res)
+  if (!item) return
+  try {
+    if (removeHook(item.id)) append({ type: 'action', itemId: item.id, itemName: item.name, action: 'webhook key removed', success: true })
+    res.json({ hook: null })
   } catch (err) {
     res.status(500).json({ error: sanitizeError(err.message) })
   }

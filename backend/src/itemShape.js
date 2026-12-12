@@ -3,7 +3,7 @@
 // Older shapes of zigbee settings, converted when items.yml is read (the next write stores the new shape):
 //  1. `management: { type: zigbee-gateway, token_file, switches }` on the gateway
 //  2. `zigbee: { token_file, switches: [{ device, name?, server_id? }] }` on the gateway
-// Now the gateway only keeps `zigbee: { token_file }` and each powered item (ssh-server or workplace)
+// Now the gateway only keeps `zigbee: { token_file }` and each powered item (server, ssh-server or workplace)
 // names its plug: `power_switch: { gateway_id, device }`. Switches without a linked item are dropped.
 function normalizeItem(item) {
   if (item?.management?.type !== 'zigbee-gateway') return item
@@ -31,9 +31,9 @@ function normalizeItems(items) {
     : item))
 }
 
-// Items that can be powered by a zigbee switch
+// Items that can be powered by a zigbee switch: servers (any management), ssh-servers and workplaces
 function canHavePowerSwitch(item) {
-  return item?.category === 'workplace' || item?.management?.type === 'ssh-server'
+  return item?.category === 'workplace' || item?.category === 'server' || item?.management?.type === 'ssh-server'
 }
 
 module.exports = { normalizeItem, normalizeItems, canHavePowerSwitch }

@@ -13,6 +13,7 @@ const authRouter = require('./routes/auth')
 const itemsRouter = require('./routes/items')
 const actionsRouter = require('./routes/actions')
 const securityRouter = require('./routes/security')
+const { createHooksRouter } = require('./routes/hooks')
 const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
 const { refreshAllIcons, pruneIcons } = require('./icons')
@@ -20,6 +21,8 @@ const { secEventOnce, secHttpLogger, seclogStatus } = require('./seclog')
 const { startSecurityAlertPoller } = require('./securityAlerts')
 const { secAdminLogger } = require('./seclogAdmin')
 const { startZigbeeSync } = require('./zigbee')
+const { startPowerScheduler } = require('./powerSchedule')
+const { startPowerHistory } = require('./powerHistory')
 
 maybeResetPassword()
 
@@ -87,6 +90,7 @@ app.use(cookieParser())
 app.use(secHttpLogger())       // security log: safety net for 401/403/429 not logged explicitly
 
 app.use(apiLimiter)            // 1. Rate limiting — before auth to cover brute force
+app.use('/api/hooks', createHooksRouter()) // power switch webhooks: own API key per item, no login/2FA
 app.use(auth)                  // 2. Basic auth (password) — all routes
 app.use('/api/auth/2fa/send', twoFaSendLimiter) // 3. Extra tight limit for 2FA email
 app.use(twoFactorMiddleware()) // 4. 2FA check — skips /api/auth/2fa/* automatically
@@ -137,6 +141,8 @@ startHealthCheckScheduler(CHECK_INTERVAL_SECONDS * 1000, REQUEST_TIMEOUT_MS)
 startWarningScheduler()
 startSecurityAlertPoller()      // open security alerts -> warnings on items with security_sources
 startZigbeeSync(CHECK_INTERVAL_SECONDS * 1000) // Zigbee2MQTT gateway connections follow the config
+startPowerScheduler() // scheduled on/off of zigbee plugs (power_switch.schedule)
+startPowerHistory()   // power consumption of items behind a measuring zigbee plug (7 days)
 
 // Reload all app icons once per start so changed icons show up without waiting for the cache TTL
 try {

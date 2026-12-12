@@ -74,7 +74,7 @@ function PathBreakdown({ entry }) {
 function StorageMonitoringList({ monitored, usage, fetchedAt, warnings }) {
   if (monitored.length === 0) return null
   return (
-    <div className="mt-3">
+    <div id="server-details-storage-monitoring" className="mt-3">
       <div className="flex items-baseline justify-between pb-1 border-b border-gray-200 dark:border-gray-700">
         <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Storage monitoring</span>
         {fetchedAt && (
@@ -162,15 +162,16 @@ export default function ServerDetailsModal({ item, token, onClose }) {
   }, [fetchDetails, refreshMs])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-sm flex flex-col">
+    <div id="server-details-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
+      <div id="server-details-dialog" className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-sm flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+        <div id="server-details-header" className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
           <div>
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">{item.name}</h2>
+            <h2 id="server-details-title" className="text-base font-semibold text-gray-900 dark:text-white">{item.name}</h2>
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">Server details</p>
           </div>
           <button
+            id="server-details-close-btn"
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none"
           >
@@ -179,17 +180,18 @@ export default function ServerDetailsModal({ item, token, onClose }) {
         </div>
 
         {/* Body */}
-        <div className="px-4 py-3 min-h-[160px] flex flex-col justify-center">
+        <div id="server-details-body" className="px-4 py-3 min-h-[160px] flex flex-col justify-center">
           {loading && !data && (
             <p className="text-sm text-gray-400 dark:text-gray-500 text-center">Fetching…</p>
           )}
           {error && (
-            <p className="text-sm text-red-500 text-center">{error}</p>
+            <p id="server-details-error" className="text-sm text-red-500 text-center">{error}</p>
           )}
           {data && (
             <div>
               {(data.offline || data.stale) && (
                 <p
+                  id="server-details-stale-notice"
                   role="status"
                   title={data.stale ? data.error : undefined}
                   className="mb-2 rounded-md bg-gray-100 dark:bg-gray-700/60 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-300"
@@ -240,12 +242,13 @@ export default function ServerDetailsModal({ item, token, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+        <div id="server-details-footer" className="flex items-center justify-between px-4 py-3 border-t border-gray-200 dark:border-gray-700">
           <span className="text-xs text-gray-400 dark:text-gray-500">
             {loading && data ? 'Refreshing…' : lastFetched ? `Updated ${lastFetched.toLocaleTimeString()}` : ''}
           </span>
           <div className="flex items-center gap-2">
             <button
+              id="server-details-refresh-btn"
               onClick={fetchDetails}
               disabled={loading}
               className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white disabled:opacity-40 transition-colors"
@@ -254,6 +257,7 @@ export default function ServerDetailsModal({ item, token, onClose }) {
               ↻
             </button>
             <button
+              id="server-details-footer-close-btn"
               onClick={onClose}
               className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
             >

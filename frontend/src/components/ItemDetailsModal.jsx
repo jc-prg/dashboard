@@ -6,6 +6,7 @@ import { OS_LABELS } from '../data/osOptions'
 import { CATEGORY_LABELS } from '../data/categories'
 import PowerSwitchButton from './PowerSwitchButton'
 import ZigbeeSwitchList from './ZigbeeSwitchList'
+import PowerChart from './PowerChart'
 
 function Row({ label, value }) {
   if (!value && value !== 0) return null
@@ -48,17 +49,20 @@ function useComposeStorage(item, token) {
 export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEdit, onClose }) {
   const mgmt = item.managementInfo
   const usedStorage = useComposeStorage(item, token)
+  // only for plugs that measure power (history recorded or a value reported right now)
+  const showPower = !!item.powerSwitch && (item.powerSwitch.hasPowerHistory || item.powerSwitch.power != null)
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-sm flex flex-col max-h-[85vh]">
+    <div id="item-details-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
+      <div id="item-details-dialog" className={`bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full ${showPower ? 'max-w-lg' : 'max-w-sm'} flex flex-col max-h-[85vh]`}>
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
+        <div id="item-details-header" className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white truncate">{item.name}</h2>
+            <h2 id="item-details-title" className="text-base font-semibold text-gray-900 dark:text-white truncate">{item.name}</h2>
             <StatusBadge status={item.status} />
           </div>
           <button
+            id="item-details-close-btn"
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none ml-2 shrink-0"
           >
@@ -67,7 +71,7 @@ export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEd
         </div>
 
         {/* Body */}
-        <div className="px-4 py-2 overflow-y-auto flex-1">
+        <div id="item-details-body" className="px-4 py-2 overflow-y-auto flex-1">
           <WarningList warnings={item.warnings} className="py-2" />
           <Row label="Category" value={CATEGORY_LABELS[item.category] ?? item.category} />
           {item.description && <Row label="Description" value={item.description} />}
@@ -75,6 +79,7 @@ export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEd
             <div className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700 gap-4">
               <span className="text-xs text-gray-500 dark:text-gray-400 shrink-0">URL</span>
               <a
+                id="item-details-url-link"
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -107,6 +112,7 @@ export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEd
               value={`${item.powerSwitch.name || item.powerSwitch.device} (${item.powerSwitch.gatewayName}): ${item.powerSwitch.state?.toLowerCase() ?? 'unknown'}`}
             />
           )}
+          {showPower && <PowerChart itemId={item.id} token={token} />}
           {item.zigbee && (
             <div className="py-2 border-b border-gray-100 dark:border-gray-700">
               <span className="text-xs text-gray-500 dark:text-gray-400">Switches</span>
@@ -147,7 +153,7 @@ export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEd
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700 shrink-0">
+        <div id="item-details-footer" className="flex items-center justify-end gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700 shrink-0">
           {item.actions?.map((action) => (
             <ActionButton key={action} item={item} action={action} onAction={onAction} />
           ))}
@@ -155,12 +161,14 @@ export default function ItemDetailsModal({ item, token, onAction, onSwitch, onEd
             <PowerSwitchButton gatewayId={item.powerSwitch.gatewayId} sw={item.powerSwitch} onSwitch={onSwitch} />
           )}
           <button
+            id="item-details-edit-btn"
             onClick={() => { onClose(); onEdit(item) }}
             className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
           >
             Edit
           </button>
           <button
+            id="item-details-footer-close-btn"
             onClick={onClose}
             className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
           >

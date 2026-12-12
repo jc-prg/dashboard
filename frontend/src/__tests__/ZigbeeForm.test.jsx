@@ -56,7 +56,7 @@ describe('Switch sheet of servers and workplaces', () => {
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
     expect(screen.getByText('Plug1 switched on')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(onSave.mock.calls[0][0].power_switch).toEqual({ gateway_id: 'zb', device: 'Plug1' })
+    expect(onSave.mock.calls[0][0].power_switch).toEqual({ gateway_id: 'zb', device: 'Plug1', schedule: [] })
   })
 
   it('does not cut the power of its own server while it is online', async () => {
@@ -127,7 +127,7 @@ describe('zigbee gateway sheets', () => {
     expect(within(list).getByText('NAS')).toBeInTheDocument()
     expect(within(list).getByText('Plug2 · on')).toBeInTheDocument()
     expect(within(list).queryByRole('button')).not.toBeInTheDocument()
-    expect(screen.getByText(/open a server .* or workplace/)).toBeInTheDocument()
+    expect(screen.getByText(/open a server or workplace/)).toBeInTheDocument()
   })
 
   it('saves the token file next to the remote management', async () => {
@@ -163,5 +163,91 @@ describe('delete in the edit dialog', () => {
   it('is not shown when adding an item', () => {
     render(<ItemFormModal token="t" servers={servers} gateways={gateways} onSave={vi.fn()} onDelete={vi.fn()} onClose={vi.fn()} />)
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
+})
+
+describe('dialog footer', () => {
+  it('keeps the labels as accessible names next to the phone icons', () => {
+    render(<ItemFormModal item={desk} token="t" servers={servers} gateways={gateways} onSave={vi.fn()} onSaveCopy={vi.fn()} onDelete={vi.fn()} onClose={vi.fn()} />)
+    for (const name of ['Delete', 'Save as copy', 'Cancel', 'Save changes']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toHaveAttribute('title', name)
+      expect(button.querySelector('svg')).not.toBeNull()
+    }
+  })
+})
+
+describe('switch schedule', () => {
+  it('adds daily and weekday events and saves them', async () => {
+    mockFetch()
+    const onSave = vi.fn().mockResolvedValue()
+    await openSwitch(nas, { onSave })
+    expect(screen.getByText(/Off shuts the server down over SSH first/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '+ Add event' }))
+    await userEvent.click(screen.getByRole('button', { name: '+ Add event' }))
+    const times = screen.getAllByLabelText('Time')
+    await userEvent.type(times[0], '07:30')
+    await userEvent.type(times[1], '18:00')
+    // second event: only Monday and Friday
+    const dailies = screen.getAllByRole('button', { name: 'Daily' })
+    await userEvent.click(dailies[1])
+    const groups = screen.getAllByRole('group', { name: 'Weekdays' })
+    await userEvent.click(within(groups[1]).getByRole('button', { name: 'mon' }))
+    await userEvent.click(within(groups[1]).getByRole('button', { name: 'fri' }))
+    expect(screen.getAllByLabelText('Action').map(s => s.value)).toEqual(['on', 'off'])
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSave.mock.calls[0][0].power_switch.schedule).toEqual([
+      { time: '07:30', days: 'daily', action: 'on' },
+      { time: '18:00', days: ['mon', 'fri'], action: 'off' },
+    ])
+  })
+
+  it('loads saved events and requires a time and a day', async () => {
+    mockFetch()
+    const onSave = vi.fn()
+    const item = { ...nas, powerSwitchConfig: { gatewayId: 'zb', device: 'Plug2', schedule: [{ time: '22:00', days: ['sat'], action: 'off' }] } }
+    await openSwitch(item, { onSave })
+    expect(screen.getByLabelText('Time')).toHaveValue('22:00')
+    expect(screen.getByRole('button', { name: 'sat' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'sat' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByText('22:00: choose at least one day')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove event' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSave.mock.calls[0][0].power_switch.schedule).toEqual([])
+  })
+})
+
+describe('URL field', () => {
+  it('is optional for servers and required for projects', async () => {
+    const onSave = vi.fn().mockResolvedValue()
+    render(<ItemFormModal token="t" servers={servers} gateways={gateways} onSave={onSave} onClose={vi.fn()} />)
+    await userEvent.type(screen.getByPlaceholderText('My API'), 'Box')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(onSave).not.toHaveBeenCalled()
+    expect(screen.getByText('Required')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByDisplayValue('Project'), 'server')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Box', category: 'server' }))
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('url')
+  })
+})
+
+describe('Switch sheet visibility', () => {
+  it('is shown for new servers without management, before a switch is connected', async () => {
+    mockFetch()
+    const onSave = vi.fn().mockResolvedValue()
+    render(<ItemFormModal token="t" servers={servers} gateways={gateways} onSave={onSave} onClose={vi.fn()} />)
+    expect(screen.queryByRole('tab', { name: 'Switch' })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByPlaceholderText('My API'), 'Box')
+    await userEvent.selectOptions(screen.getByDisplayValue('Project'), 'server')
+    await userEvent.click(screen.getByRole('tab', { name: 'Switch' }))
+    expect(screen.getByText(/No power switch connected/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '+ Add switch' }))
+    await userEvent.type(screen.getByRole('combobox', { name: 'Device' }), 'Plug1')
+    await userEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(onSave.mock.calls[0][0]).toMatchObject({ category: 'server', power_switch: { gateway_id: 'zb', device: 'Plug1' } })
+    expect(onSave.mock.calls[0][0]).not.toHaveProperty('management')
   })
 })

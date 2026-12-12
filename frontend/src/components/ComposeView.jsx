@@ -91,13 +91,14 @@ export default function ComposeView({ items, onAction, onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-xl flex flex-col max-h-[80vh]">
+    <div id="compose-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
+      <div id="compose-dialog" className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-xl flex flex-col max-h-[80vh]">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white">Control center</h2>
+        <div id="compose-header" className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+          <h2 id="compose-title" className="text-base font-semibold text-gray-900 dark:text-white">Control center</h2>
           <button
+            id="compose-close-btn"
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none"
           >
@@ -106,7 +107,7 @@ export default function ComposeView({ items, onAction, onClose }) {
         </div>
 
         {/* List */}
-        <div className="overflow-y-auto flex-1">
+        <div id="compose-list" className="overflow-y-auto flex-1">
           {allComposeItems.length === 0 ? (
             <p className="text-center text-sm text-gray-400 dark:text-gray-500 py-10">
               No compose items configured.
@@ -209,7 +210,7 @@ export default function ComposeView({ items, onAction, onClose }) {
 
           {/* Offline server summary */}
           {offlineServers.length > 0 && (
-            <div className="border-t border-gray-200 dark:border-gray-700 px-5 py-2">
+            <div id="compose-offline-servers" className="border-t border-gray-200 dark:border-gray-700 px-5 py-2">
               {offlineServers.map(({ id, name, count }) => (
                 <div key={id} className="flex items-center gap-2.5 py-1.5">
                   <StatusDot status="offline" />

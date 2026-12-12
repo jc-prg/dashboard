@@ -87,23 +87,24 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+    <div id="dashboard" className="min-h-screen bg-gray-50 dark:bg-gray-900">
       {!isOnline && (
-        <div className="safe-top fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-md">
+        <div id="dashboard-offline-banner" className="safe-top fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-md">
           <span className="inline-block h-2 w-2 rounded-full bg-white opacity-80 animate-pulse" />
           Backend unreachable — retrying…
         </div>
       )}
       {importError && (
-        <div className="safe-top fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-md">
+        <div id="dashboard-import-error-banner" className="safe-top fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-md">
           Import failed: {importError}
-          <button onClick={() => setImportError(null)} className="underline">Dismiss</button>
+          <button id="dashboard-import-error-dismiss-btn" onClick={() => setImportError(null)} className="underline">Dismiss</button>
         </div>
       )}
-      <header className="sticky top-0 z-10 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4 flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">jc://dashboard/</h1>
+      <header id="dashboard-header" className="sticky top-0 z-10 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4 flex items-center justify-between">
+        <h1 id="dashboard-title" className="text-xl font-semibold text-gray-900 dark:text-white">jc://dashboard/</h1>
         <div className="flex items-center gap-2">
           <button
+            id="dashboard-theme-btn"
             onClick={toggleDark}
             title="Toggle theme"
             className="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white px-1.5 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-base"
@@ -111,6 +112,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
             {isDark ? '☀' : '☾'}
           </button>
           <button
+            id="dashboard-refresh-btn"
             onClick={refresh}
             title="Refresh"
             className="text-lg text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white px-1.5 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
@@ -131,6 +133,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
             onToggleIconMode={toggleIconMode}
           />
           <input
+            id="dashboard-import-input"
             ref={importInputRef}
             type="file"
             accept="application/json,.json"
@@ -140,21 +143,21 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         </div>
       </header>
 
-      <main className="px-6 py-6 max-w-7xl mx-auto">
-        <div className="flex items-center gap-3 flex-wrap">
+      <main id="dashboard-main" className="px-6 py-6 max-w-7xl mx-auto">
+        <div id="dashboard-filter-bar" className="flex items-center gap-3 flex-wrap">
           <CategoryFilter categories={CATEGORIES} active={category} onChange={setCategory} />
           <FilterMenu filters={filters} onChange={setFilter} availableTags={availableTags} />
         </div>
 
         {loading && (
-          <p className="text-gray-400 dark:text-gray-500 mt-10 text-center text-sm">Loading…</p>
+          <p id="dashboard-loading" className="text-gray-400 dark:text-gray-500 mt-10 text-center text-sm">Loading…</p>
         )}
         {error && (
-          <p className="text-red-500 mt-10 text-center text-sm">Error: {error}</p>
+          <p id="dashboard-error" className="text-red-500 mt-10 text-center text-sm">Error: {error}</p>
         )}
 
         {!loading && settingsLoaded && iconMode && (
-          <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3">
+          <div id="dashboard-icon-grid" className="mt-6 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-3">
             {filtered.map((item) => (
               <IconCard key={item.id} item={item} icon={icons[item.id]} onAction={triggerAction} onSwitch={setSwitch} onEdit={openEdit} onDetails={setDetailsItem} onItemDetails={setItemDetailsItem} />
             ))}
@@ -162,7 +165,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         )}
 
         {!loading && settingsLoaded && !iconMode && (
-          <div className="mt-6 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div id="dashboard-item-grid" className="mt-6 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filtered.map((item) => (
               <ItemCard
                 key={item.id}
@@ -180,10 +183,11 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
         )}
 
         {!loading && filtered.length === 0 && !error && (
-          <div className="mt-10 text-center">
+          <div id="dashboard-empty" className="mt-10 text-center">
             <p className="text-gray-400 dark:text-gray-500 text-sm">No items in this category.</p>
             {category === 'all' && (
               <button
+                id="dashboard-add-first-item-btn"
                 onClick={openAdd}
                 className="mt-3 text-sm text-blue-600 hover:text-blue-800"
               >
@@ -195,6 +199,7 @@ export default function Dashboard({ token, onLogout, onTwoFactorRequired, isDark
       </main>
 
       <div
+        id="dashboard-version"
         className="fixed z-0 pointer-events-none select-none text-[11px] text-gray-400 dark:text-gray-500"
         style={{ right: 'max(env(safe-area-inset-right), 0.75rem)', bottom: 'max(env(safe-area-inset-bottom), 0.5rem)' }}
       >

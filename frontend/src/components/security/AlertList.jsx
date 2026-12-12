@@ -58,37 +58,37 @@ export default function AlertList({ token, onAlert }) {
   }
 
   return (
-    <div>
-      <div className="px-4 py-2 flex gap-1 border-b border-gray-100 dark:border-gray-700">
+    <div id="security-alerts">
+      <div id="security-alerts-filter" className="px-4 py-2 flex gap-1 border-b border-gray-100 dark:border-gray-700">
         {FILTERS.map(([id, label]) => (
-          <button key={id} onClick={() => changeFilter(id)}
+          <button key={id} id={`security-alerts-filter-${id}-btn`} onClick={() => changeFilter(id)}
             className={`px-2.5 py-1 text-xs rounded-full ${status === id ? 'bg-gray-800 text-white dark:bg-gray-200 dark:text-gray-900' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'}`}>
             {label}
           </button>
         ))}
       </div>
       {selectable && alerts.length > 0 && (
-        <div className="px-4 py-2 flex flex-wrap items-center gap-2 border-b border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
+        <div id="security-alerts-bulk-bar" className="px-4 py-2 flex flex-wrap items-center gap-2 border-b border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40">
           <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 mr-1 cursor-pointer">
-            <input type="checkbox" checked={allSelected} disabled={busy}
+            <input id="security-alerts-select-all-checkbox" type="checkbox" checked={allSelected} disabled={busy}
               ref={el => { if (el) el.indeterminate = selectedIds.length > 0 && !allSelected }}
               onChange={() => setSelected(allSelected ? new Set() : new Set(alerts.map(a => a.id)))} />
             {selectedIds.length ? `${selectedIds.length} selected` : 'Select all'}
           </label>
           {selectedIds.length > 0 && (
             <>
-              <input value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" maxLength={500}
+              <input id="security-alerts-note-input" value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" maxLength={500}
                 className="flex-1 min-w-[10rem] text-sm px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white" />
               {status === 'open' && (
-                <button disabled={busy} onClick={() => act('ack')} className="text-sm px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">✓ Acknowledge</button>
+                <button id="security-alerts-ack-btn" disabled={busy} onClick={() => act('ack')} className="text-sm px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">✓ Acknowledge</button>
               )}
-              <button disabled={busy} onClick={() => act('resolve')} className="text-sm px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 disabled:opacity-50">Resolve</button>
+              <button id="security-alerts-resolve-btn" disabled={busy} onClick={() => act('resolve')} className="text-sm px-3 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 disabled:opacity-50">Resolve</button>
             </>
           )}
         </div>
       )}
       {result && (
-        <p role="status" className={`px-4 py-1.5 text-xs border-b border-gray-100 dark:border-gray-700 ${result.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>
+        <p id="security-alerts-result" role="status" className={`px-4 py-1.5 text-xs border-b border-gray-100 dark:border-gray-700 ${result.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>
           {result.text}
         </p>
       )}

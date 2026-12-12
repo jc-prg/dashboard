@@ -59,6 +59,7 @@ export function EmojiMenu({ anchorRef, value, onChange, onClose }) {
 
   return createPortal(
     <div
+      id="emoji-picker-menu"
       ref={menuRef}
       role="menu"
       className="fixed z-[60] bg-white dark:bg-gray-800 rounded-lg shadow-xl"
@@ -95,9 +96,10 @@ export default function EmojiPicker({ value, onChange, autoFocus = false }) {
   }
 
   return (
-    <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+    <div id="emoji-picker" className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
       <div className="p-2 border-b border-gray-200 dark:border-gray-700 flex flex-col gap-2">
         <input
+          id="emoji-picker-search-input"
           className="w-full border border-gray-300 dark:border-gray-600 rounded px-2.5 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           value={query}
           onChange={e => setQuery(e.target.value)}
@@ -105,7 +107,7 @@ export default function EmojiPicker({ value, onChange, autoFocus = false }) {
           placeholder="Search emojis (English), e.g. rocket"
         />
         {!query.trim() && (
-          <div className="flex gap-1 overflow-x-auto">
+          <div id="emoji-picker-groups" className="flex gap-1 overflow-x-auto">
             {groups.map((g, i) => (
               <button
                 key={g.name}
@@ -122,7 +124,7 @@ export default function EmojiPicker({ value, onChange, autoFocus = false }) {
           </div>
         )}
       </div>
-      <div className="h-48 overflow-y-auto p-2 grid grid-cols-8 gap-0.5 content-start">
+      <div id="emoji-picker-grid" className="h-48 overflow-y-auto p-2 grid grid-cols-8 gap-0.5 content-start">
         {visible.map(([emoji, name]) => (
           <button
             key={emoji}

@@ -3,6 +3,7 @@
 const fs = require('fs')
 const yaml = require('js-yaml')
 const { normalizeItems, canHavePowerSwitch } = require('./itemShape')
+const { validateSchedule, cleanSchedule } = require('./powerSchedule')
 
 const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 const SECRETS_PREFIX = '/app/config/secrets/'
@@ -123,7 +124,7 @@ function validatePowerSwitch(ps) {
   if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) {
     return `device "${device}" may only contain letters, numbers, spaces, ., -, _ (max. 64)`
   }
-  return null
+  return validateSchedule(ps.schedule)
 }
 
 function validate(data) {
@@ -131,7 +132,8 @@ function validate(data) {
 
   if (!data.name || !String(data.name).trim()) errors.name = 'required'
   const isWorkplace = data.category === 'workplace'
-  if (!isWorkplace && data.management?.type !== 'ssh-server' && (!data.url || !String(data.url).trim())) errors.url = 'required'
+  const urlOptional = isWorkplace || data.category === 'server' || data.management?.type === 'ssh-server'
+  if (!urlOptional && (!data.url || !String(data.url).trim())) errors.url = 'required'
 
   if (data.category && !ALLOWED_CATEGORIES.includes(data.category)) {
     errors.category = `must be one of: ${ALLOWED_CATEGORIES.join(', ')}`
@@ -168,7 +170,7 @@ function validate(data) {
 
   // The zigbee plug that powers the item (ssh-servers and workplaces only)
   if (data.power_switch != null) {
-    const psError = !canHavePowerSwitch(data) ? 'only ssh-server and workplace items can have a power switch'
+    const psError = !canHavePowerSwitch(data) ? 'only server, ssh-server and workplace items can have a power switch'
       : validatePowerSwitch(data.power_switch)
     if (psError) errors.power_switch = psError
   }
@@ -246,6 +248,8 @@ function buildItem(data, id) {
   }
   if (data.power_switch) {
     item.power_switch = { gateway_id: data.power_switch.gateway_id, device: data.power_switch.device.trim() }
+    const schedule = cleanSchedule(data.power_switch.schedule)
+    if (schedule.length) item.power_switch.schedule = schedule
   }
 
   const mgmt = data.management

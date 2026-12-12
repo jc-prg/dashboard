@@ -230,7 +230,8 @@ function powerSwitchInfo(item, allItems) {
   const found = findSwitchForServer(item.id, allItems)
   if (!found) return null
   const info = switchInfo(gateways.get(found.gateway.id), found.device, found.target)
-  return { gatewayId: found.gateway.id, gatewayName: found.gateway.name, ...info }
+  const scheduleCount = (found.target.power_switch?.schedule || []).length
+  return { gatewayId: found.gateway.id, gatewayName: found.gateway.name, scheduleCount, ...info }
 }
 
 // Switch-capable devices a gateway knows (for the edit form)

@@ -316,7 +316,51 @@ describe('SecurityBadge', () => {
     expect(within(badge).getByText('2')).toBeInTheDocument()
   })
 
-  it('is hidden without open alerts or when seclog is down', async () => {
+  it('opens Security > Alerts on click', async () => {
+    window.location.hash = ''
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [alert] } })
+    const onClick = vi.fn()
+    render(<SecurityBadge token="t" onClick={onClick} />)
+    await userEvent.click(await screen.findByRole('button', { name: /open security alerts/ }))
+    expect(window.location.hash).toBe('#security/alerts')
+    expect(onClick).toHaveBeenCalled()
+  })
+
+  it('shows a green OK without open alerts that opens the overview', async () => {
+    window.location.hash = '#security/events'
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [] } })
+    const onClick = vi.fn()
+    render(<SecurityBadge token="t" onClick={onClick} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Security OK, no open alerts' }))
+    expect(window.location.hash).toBe('#security')
+    expect(onClick).toHaveBeenCalled()
+  })
+
+  it('opens a menu with the Security sheets on right click', async () => {
+    window.location.hash = ''
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [alert] } })
+    const onClick = vi.fn()
+    render(<SecurityBadge token="t" onClick={onClick} />)
+    const badge = await screen.findByRole('button', { name: /open security alerts/ })
+    await userEvent.pointer({ keys: '[MouseRight]', target: badge })
+    const menu = screen.getByRole('menu', { name: 'Security' })
+    expect(within(menu).getAllByRole('menuitem').map(b => b.textContent)).toEqual(['Overview', 'Alerts', 'Events', 'Sources', 'Settings'])
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Events' }))
+    expect(window.location.hash).toBe('#security/events')
+    expect(onClick).toHaveBeenCalled()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('closes the menu with Escape', async () => {
+    mockFetch({ '/alerts?status=open': { available: true, alerts: [] } })
+    render(<SecurityBadge token="t" onClick={() => {}} />)
+    await userEvent.pointer({ keys: '[MouseRight]', target: await screen.findByRole('button', { name: /Security OK/ }) })
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('is hidden when seclog is down', async () => {
     mockFetch({ '/alerts?status=open': { available: false } })
     const { container } = render(<SecurityBadge token="t" onClick={() => {}} />)
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())

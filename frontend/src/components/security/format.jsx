@@ -68,12 +68,12 @@ export function Empty({ children }) {
   return <p className="text-center text-sm text-gray-400 dark:text-gray-500 py-10">{children}</p>
 }
 
-export function CopyButton({ text, label = 'Copy' }) {
+export function CopyButton({ id, text, label = 'Copy' }) {
   async function copy() {
     try { await navigator.clipboard.writeText(text) } catch { window.prompt('Copy:', text) }
   }
   return (
-    <button type="button" onClick={copy}
+    <button id={id} type="button" onClick={copy}
       className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
       {label}
     </button>

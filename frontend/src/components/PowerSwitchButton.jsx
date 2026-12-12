@@ -26,6 +26,7 @@ export default function PowerSwitchButton({ gatewayId, sw, onSwitch }) {
   const title = !sw.available
     ? `${label}: unavailable`
     : `${label}: ${state === 'ON' ? 'on' : state === 'OFF' ? 'off' : 'unknown'}${sw.power != null ? ` (${sw.power} W)` : ''}`
+      + (sw.scheduleCount ? ` · ${sw.scheduleCount} scheduled` : '')
   const shutdownFirst = sw.serverId && sw.serverOnline
 
   function showToast(msg, isError = false) {

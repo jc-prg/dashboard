@@ -30,8 +30,9 @@ export default function FilterMenu({ filters, onChange, availableTags = [] }) {
   }, [open])
 
   return (
-    <div className="relative ml-auto" ref={ref}>
+    <div id="filter-menu" className="relative ml-auto" ref={ref}>
       <button
+        id="filter-menu-toggle-btn"
         onClick={() => setOpen(o => !o)}
         title="Filters"
         className={`relative flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-md font-medium transition-colors ${
@@ -47,9 +48,10 @@ export default function FilterMenu({ filters, onChange, availableTags = [] }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-50 py-1">
+        <div id="filter-menu-panel" className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-50 py-1">
           <label className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
             <input
+              id="filter-menu-online-only-checkbox"
               type="checkbox"
               checked={filters.onlineOnly}
               onChange={e => onChange('onlineOnly', e.target.checked)}

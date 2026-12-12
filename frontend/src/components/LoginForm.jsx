@@ -30,19 +30,19 @@ export default function LoginForm({ onLogin }) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
+    <div id="login-page" className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-8 w-full max-w-sm">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-white mb-6 text-center">
           jc://dashboard/
         </h1>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form id="login-form" onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label htmlFor="login-password-input" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
               Password
             </label>
             <input
-              id="password"
+              id="login-password-input"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -56,6 +56,7 @@ export default function LoginForm({ onLogin }) {
           {error && <p className="text-sm text-red-600">{error}</p>}
 
           <button
+            id="login-submit-btn"
             type="submit"
             disabled={loading}
             className="w-full bg-blue-600 text-white rounded px-4 py-2 text-sm font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"

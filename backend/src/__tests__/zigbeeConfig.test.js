@@ -35,7 +35,7 @@ describe('loadConfig with zigbee gateways and power switches', () => {
     setItems([{ ...server, power_switch: plug('Plug1') }, { ...desk, power_switch: plug('Plug2') }, gateway()])
     const items = loadConfig()
     expect(items.find(i => i.id === 'zb')).toMatchObject({ zigbee: {}, actions: [] })
-    expect(items.find(i => i.id === 'nas').power_switch).toEqual(plug('Plug1'))
+    expect(items.find(i => i.id === 'nas').power_switch).toEqual({ ...plug('Plug1'), schedule: [] })
   })
 
   it('allows ssh management on a gateway', () => {
@@ -64,7 +64,7 @@ describe('loadConfig with zigbee gateways and power switches', () => {
     setItems([desk, { id: 'zb', name: 'Z', category: 'zigbee-gateway', url: 'http://z', ...legacy }])
     const items = loadConfig()
     expect(items.find(i => i.id === 'zb')).toMatchObject({ management: null, zigbee: { token_file: '/app/config/secrets/t' } })
-    expect(items.find(i => i.id === 'desk').power_switch).toEqual(plug('A'))
+    expect(items.find(i => i.id === 'desk').power_switch).toEqual({ ...plug('A'), schedule: [] })
   })
 })
 
@@ -79,6 +79,7 @@ describe('validate', () => {
     expect(validate({ name: 'Desk', category: 'workplace', power_switch: plug('Steckdose 4') })).toBeNull()
     expect(validate({ name: 'NAS', category: 'server', management: sshMgmt, power_switch: plug('A') })).toBeNull()
     expect(validate({ name: 'T', category: 'tool', url: 'http://t', power_switch: plug('A') })).toHaveProperty('power_switch')
+    expect(validate({ name: 'Box', category: 'server', power_switch: plug('A') })).toBeNull()
   })
 
   it.each(['bad/name', 'bridge', 'bridge request', '', 'x'.repeat(65)])('rejects device name %j', device => {
@@ -102,6 +103,22 @@ describe('addItem / updateItem / deleteItem', () => {
   it('drops zigbee settings of other categories', () => {
     addItem({ name: 'T', category: 'tool', url: 'http://t', zigbee: { token_file: '/app/config/secrets/x' } })
     expect(getWrittenItems()[0]).not.toHaveProperty('zigbee')
+  })
+
+  it('writes a schedule with the power switch and rejects invalid ones', () => {
+    setItems([gateway()])
+    addItem({ name: 'Desk', category: 'workplace', power_switch: { ...plug('A'), schedule: [
+      { time: '07:30', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], action: 'on' },
+      { time: '18:00', days: ['fri', 'mon'], action: 'off' },
+    ] } })
+    expect(getWrittenItems().find(i => i.id === 'desk').power_switch.schedule).toEqual([
+      { time: '07:30', days: 'daily', action: 'on' },
+      { time: '18:00', days: ['mon', 'fri'], action: 'off' },
+    ])
+    expect(validate({ name: 'Desk', category: 'workplace', power_switch: { ...plug('A'), schedule: [{ time: '25:00', days: 'daily', action: 'on' }] } }))
+      .toHaveProperty('power_switch')
+    setItems([gateway(), { ...desk, power_switch: { ...plug('A'), schedule: [{ time: 'x', days: 'daily', action: 'on' }] } }])
+    expect(() => loadConfig()).toThrow(/HH:MM/)
   })
 
   it('writes the power switch of an item', () => {
@@ -155,5 +172,14 @@ describe('workplace items', () => {
   it('are written with the main fields only', () => {
     addItem({ name: 'Desk', category: 'workplace', url: 'http://x', health_check: 'http://h', security_sources: ['x'], description: 'Light' })
     expect(getWrittenItems()[0]).toEqual({ id: 'desk', name: 'Desk', category: 'workplace', description: 'Light' })
+  })
+})
+
+describe('url', () => {
+  it('is optional for servers, required for other categories', () => {
+    expect(validate({ name: 'Box', category: 'server' })).toBeNull()
+    expect(validate({ name: 'App', category: 'project' })).toHaveProperty('url')
+    setItems([{ id: 'box', name: 'Box', category: 'server' }])
+    expect(loadConfig()[0].url).toBeNull()
   })
 })

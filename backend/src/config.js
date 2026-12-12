@@ -3,6 +3,7 @@
 const fs = require('fs')
 const yaml = require('js-yaml')
 const { normalizeItems, canHavePowerSwitch } = require('./itemShape')
+const { validateSchedule, cleanSchedule } = require('./powerSchedule')
 
 const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 
@@ -20,7 +21,8 @@ function loadConfig() {
     if (!item.id) throw new Error(`Item at index ${i} missing required field: id`)
     if (!item.name) throw new Error(`Item "${item.id}" missing required field: name`)
     const isWorkplace = item.category === 'workplace'
-    if (!item.url && !isWorkplace && item.management?.type !== 'ssh-server') throw new Error(`Item "${item.id}" missing required field: url`)
+    // servers and workplaces need no url (servers are checked over SSH if they have ssh-server management)
+    if (!item.url && !isWorkplace && item.category !== 'server' && item.management?.type !== 'ssh-server') throw new Error(`Item "${item.id}" missing required field: url`)
 
     const mgmt = item.management || null
     if (isWorkplace && mgmt) throw new Error(`Item "${item.id}" workplace items have no management`)
@@ -47,8 +49,10 @@ function loadConfig() {
     // The zigbee plug that powers this item (toggled through POST /api/items/:gateway/switches/:device/:state)
     const ps = item.power_switch || null
     if (ps) {
-      if (!canHavePowerSwitch(item)) throw new Error(`Item "${item.id}" power_switch is only allowed on ssh-server or workplace items`)
+      if (!canHavePowerSwitch(item)) throw new Error(`Item "${item.id}" power_switch is only allowed on server, ssh-server or workplace items`)
       if (!ps.gateway_id || !ps.device) throw new Error(`Item "${item.id}" power_switch needs gateway_id and device`)
+      const scheduleError = validateSchedule(ps.schedule)
+      if (scheduleError) throw new Error(`Item "${item.id}" power_switch: ${scheduleError}`)
     }
 
     let actions = mgmt ? (MANAGEMENT_ACTIONS[mgmt.type] || []) : []
@@ -71,7 +75,7 @@ function loadConfig() {
       security_sources: item.security_sources || [],
       management: mgmt,
       zigbee,
-      power_switch: ps ? { gateway_id: ps.gateway_id, device: ps.device } : null,
+      power_switch: ps ? { gateway_id: ps.gateway_id, device: ps.device, schedule: cleanSchedule(ps.schedule) } : null,
       actions,
     }
   })

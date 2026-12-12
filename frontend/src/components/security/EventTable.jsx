@@ -109,8 +109,8 @@ function IpFilter({ value, onChange }) {
   const rest = ipSuggestion(value)
   const kw = ipKeyword(value)
   return (
-    <span className="relative inline-block w-44">
-      <input aria-label="IP" placeholder="ip, intern, extern, router" value={value}
+    <span id="security-events-ip-filter" className="relative inline-block w-44">
+      <input id="security-events-ip-input" aria-label="IP" placeholder="ip, intern, extern, router" value={value}
         title="IP address, or intern / extern / router (Tab completes)"
         onChange={e => onChange(e.target.value.trim())}
         onKeyDown={e => { if (e.key === 'Tab' && !e.shiftKey && rest) { e.preventDefault(); onChange(value + rest) } }}
@@ -148,37 +148,37 @@ export default function EventTable({ token, initial = {}, onIp }) {
 
   const set = (k, v) => setFilters(f => ({ ...f, [k]: v }))
   return (
-    <div>
-      <div className="px-4 py-2 flex flex-wrap gap-2 border-b border-gray-100 dark:border-gray-700">
+    <div id="security-events">
+      <div id="security-events-filter" className="px-4 py-2 flex flex-wrap gap-2 border-b border-gray-100 dark:border-gray-700">
         {filters.from || filters.to ? (
           <span className={`${input} inline-flex items-center gap-1`}>
             {formatTime(filters.from)} – {formatTime(filters.to)}
-            <button aria-label="Remove time window" onClick={() => setFilters(f => ({ ...f, from: '', to: '', range: '24h' }))}
+            <button id="security-events-clear-window-btn" aria-label="Remove time window" onClick={() => setFilters(f => ({ ...f, from: '', to: '', range: '24h' }))}
               className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">✕</button>
           </span>
         ) : (
-          <select aria-label="Period" value={filters.range} onChange={e => set('range', e.target.value)} className={input}>
+          <select id="security-events-range-select" aria-label="Period" value={filters.range} onChange={e => set('range', e.target.value)} className={input}>
             {['1h', '24h', '7d', '30d', ''].map(r => <option key={r} value={r}>{r || 'all'}</option>)}
           </select>
         )}
-        <select aria-label="Severity" value={filters.severity} onChange={e => set('severity', e.target.value)} className={input}>
+        <select id="security-events-severity-select" aria-label="Severity" value={filters.severity} onChange={e => set('severity', e.target.value)} className={input}>
           <option value="">all severities</option>
           {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
           <optgroup label="at least">
             {['low', 'medium', 'high'].map(s => <option key={`>=${s}`} value={`>=${s}`}>≥ {s}</option>)}
           </optgroup>
         </select>
-        <input aria-label="Event" placeholder="event (e.g. http.)" title="Event name or its beginning, e.g. auth. or http.scan" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
-        <input aria-label="App" placeholder="app" title="App name or its beginning" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
+        <input id="security-events-event-input" aria-label="Event" placeholder="event (e.g. http.)" title="Event name or its beginning, e.g. auth. or http.scan" value={filters.event} onChange={e => set('event', e.target.value.trim())} className={`${input} w-40`} />
+        <input id="security-events-app-input" aria-label="App" placeholder="app" title="App name or its beginning" value={filters.app} onChange={e => set('app', e.target.value.trim())} className={`${input} w-24`} />
         <IpFilter value={filters.src_ip} onChange={v => set('src_ip', v)} />
-        <input aria-label="Search" placeholder="search path, user, message…" value={filters.q} onChange={e => set('q', e.target.value)} className={`${input} flex-1 min-w-[10rem]`} />
+        <input id="security-events-search-input" aria-label="Search" placeholder="search path, user, message…" value={filters.q} onChange={e => set('q', e.target.value)} className={`${input} flex-1 min-w-[10rem]`} />
       </div>
-      {pages.error && <p className="px-4 py-2 text-xs text-red-600">{pages.error}</p>}
+      {pages.error && <p id="security-events-error" className="px-4 py-2 text-xs text-red-600">{pages.error}</p>}
       {!pages.loading && !pages.events.length && <Empty>No events match.</Empty>}
       {pages.events.map(e => <EventRow key={e.id} e={e} onIp={onIp} token={token} />)}
       {pages.next && (
         <div className="text-center py-3">
-          <button onClick={more} className="text-sm text-blue-600 dark:text-blue-400">Load more</button>
+          <button id="security-events-load-more-btn" onClick={more} className="text-sm text-blue-600 dark:text-blue-400">Load more</button>
         </div>
       )}
     </div>

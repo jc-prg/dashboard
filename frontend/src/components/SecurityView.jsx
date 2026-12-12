@@ -57,31 +57,31 @@ export default function SecurityView({ token, onClose }) {
   const mailFailing = open.data?.mail?.state === 'failing'
 
   return (
-    <div className="safe-dialog-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60">
-      <div className="safe-dialog-panel bg-white dark:bg-gray-800 sm:rounded-xl shadow-2xl w-full max-w-6xl h-full sm:h-[92dvh] sm:max-h-full min-h-0 flex flex-col overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white">Security</h2>
+    <div id="security-modal" className="safe-dialog-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60">
+      <div id="security-dialog" className="safe-dialog-panel bg-white dark:bg-gray-800 sm:rounded-xl shadow-2xl w-full max-w-6xl h-full sm:h-[92dvh] sm:max-h-full min-h-0 flex flex-col overflow-hidden">
+        <div id="security-header" className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <h2 id="security-title" className="text-base font-semibold text-gray-900 dark:text-white">Security</h2>
           <div className="flex items-center gap-3">
             {nav.tab === 'overview' && (
-              <select aria-label="Period" value={range} onChange={e => setRange(e.target.value)}
+              <select id="security-range-select" aria-label="Period" value={range} onChange={e => setRange(e.target.value)}
                 className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white">
                 {RANGES.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             )}
-            <button onClick={close} aria-label="Close" className="-m-2 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
+            <button id="security-close-btn" onClick={close} aria-label="Close" className="-m-2 p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
           </div>
         </div>
 
         {unavailable ? (
-          <div className="text-center py-16">
+          <div id="security-unavailable" className="text-center py-16">
             <p className="text-sm font-medium text-orange-600 dark:text-orange-400">seclog not reachable</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{unavailable}</p>
           </div>
         ) : (
           <>
-            <div role="tablist" className="shrink-0 flex gap-1 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+            <div id="security-tabs" role="tablist" className="shrink-0 flex gap-1 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
               {TABS.map(([id, label]) => (
-                <button key={id} role="tab" aria-selected={nav.tab === id} onClick={() => { setEventFilter({}); setNav({ tab: id }) }}
+                <button key={id} id={`security-tab-${id}`} role="tab" aria-selected={nav.tab === id} onClick={() => { setEventFilter({}); setNav({ tab: id }) }}
                   className={`px-3 py-1.5 text-sm rounded-t whitespace-nowrap ${nav.tab === id
                     ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white font-medium'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'}`}>
@@ -90,12 +90,12 @@ export default function SecurityView({ token, onClose }) {
               ))}
             </div>
             {mailFailing && nav.tab !== 'settings' && (
-              <button onClick={() => setNav({ tab: 'settings' })}
+              <button id="security-mail-failing-btn" onClick={() => setNav({ tab: 'settings' })}
                 className="mx-4 mt-2 px-3 py-1.5 rounded bg-orange-50 dark:bg-orange-950/40 text-left text-xs text-orange-800 dark:text-orange-200">
                 ⚠ Mail delivery failing – alerts are not reaching your inbox. Check the SMTP settings (Settings tab).
               </button>
             )}
-            <div className="overflow-y-auto overscroll-contain flex-1 min-h-0">
+            <div id="security-panel" className="overflow-y-auto overscroll-contain flex-1 min-h-0">
               {nav.tab === 'overview' && <Overview token={token} range={range} onAlert={showAlert} onIp={showIp} onTab={go} />}
               {nav.tab === 'alerts' && !nav.alertId && <AlertList token={token} onAlert={showAlert} />}
               {nav.tab === 'alerts' && nav.alertId && (

@@ -18,6 +18,7 @@ services:
       # See docker-compose.local.yml for the override.
     environment:
       - PORT=3001
+      - TZ=${TZ:-Europe/Berlin}   # local time of scheduled power switching
       - CHECK_INTERVAL_SECONDS=60
       - REQUEST_TIMEOUT_MS=5000
       - SSH_CONNECT_TIMEOUT_MS=15000

@@ -1,6 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import DeleteButton from './DeleteButton'
 import ZigbeeSwitchList from './ZigbeeSwitchList'
+import SwitchHookPanel from './SwitchHookPanel'
 import { EmojiMenu } from './EmojiPicker'
 import { securityGet } from '../hooks/useSecurity'
 import { OS_OPTIONS, OS_LABELS } from '../data/osOptions'
@@ -77,12 +78,12 @@ export function SecuritySourcesField({ token, value, onChange, error, inputClass
   const suggestions = known ? [...known.apps, ...known.vhosts].filter(n => !chosen.includes(n.toLowerCase())) : []
   return (
     <>
-      <input className={inputClassName} value={value} onChange={e => onChange(e.target.value)}
+      <input id="item-form-security-sources-input" className={inputClassName} value={value} onChange={e => onChange(e.target.value)}
         aria-label="Security log sources" placeholder="e.g. nextcloud-home, todo.example.com" />
       {error && <p className="text-xs text-red-600 dark:text-red-400 mt-1">{error}</p>}
       <p className="text-xs text-gray-400 mt-1">Open security alerts of these sources (app or domain) are shown as a warning on the item.</p>
       {suggestions.length > 0 && (
-        <div className="flex flex-wrap gap-1 mt-1">
+        <div id="item-form-security-sources-suggestions" className="flex flex-wrap gap-1 mt-1">
           {suggestions.slice(0, 30).map(n => (
             <button key={n} type="button" onClick={() => add(n)}
               className="text-xs px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -114,7 +115,7 @@ function emptyForm() {
     mgmtStorageMonitoring: [],
     mgmtComposeDir: '', mgmtComposeFile: '', mgmtComposeService: '',
     mgmtTokenFile: '',
-    psEnabled: false, psGatewayId: '', psDevice: '',
+    psEnabled: false, psGatewayId: '', psDevice: '', psSchedule: [],
   }
 }
 
@@ -153,6 +154,7 @@ function itemToForm(item) {
     psEnabled: !!item.powerSwitchConfig,
     psGatewayId: item.powerSwitchConfig?.gatewayId || '',
     psDevice: item.powerSwitchConfig?.device || '',
+    psSchedule: (item.powerSwitchConfig?.schedule || []).map(e => ({ time: e.time, days: [...e.days], action: e.action })),
   }
 }
 
@@ -175,7 +177,11 @@ function formToBody(form, isEdit, savedImage) {
   body.security_sources = isWorkplace ? [] : splitList(form.securitySources)
   // The plug that powers the item (Switch sheet)
   if (canHavePowerSwitch(form) && form.psEnabled) {
-    body.power_switch = { gateway_id: form.psGatewayId, device: form.psDevice.trim() }
+    body.power_switch = {
+      gateway_id: form.psGatewayId,
+      device: form.psDevice.trim(),
+      schedule: form.psSchedule.map(e => ({ time: e.time, days: e.days.length === WEEKDAYS.length ? 'daily' : e.days, action: e.action })),
+    }
   }
   if (isWorkplace) return body
 
@@ -243,9 +249,15 @@ function filledStorageMonitoring(form) {
 // Same rules as the backend: Zigbee2MQTT friendly names without "/"
 const ZIGBEE_DEVICE_RE = /^[A-Za-z0-9 _.-]{1,64}$/
 
-// Servers (SSH server management) and workplaces can be powered by a zigbee plug
+// Servers, SSH-managed items and workplaces need no URL
+function urlOptional(form) {
+  return form.category === 'server' || form.category === 'workplace' || form.mgmtType === 'ssh-server'
+}
+
+// Servers (with or without SSH management), SSH-managed items and workplaces can be powered by a zigbee plug.
+// The Switch sheet is shown for them whether a plug is connected or not.
 function canHavePowerSwitch(form) {
-  return form.category === 'workplace' || form.mgmtType === 'ssh-server'
+  return form.category === 'workplace' || form.category === 'server' || form.mgmtType === 'ssh-server'
 }
 
 // Same rules as the backend: the path is quoted in shell / PowerShell commands
@@ -285,7 +297,7 @@ const TABS = [
 ]
 
 const SWITCHES_ERROR_KEYS = ['mgmtTokenFile', 'zigbee.token_file']
-const SWITCH_ERROR_KEYS = ['psGatewayId', 'psDevice', 'power_switch']
+const SWITCH_ERROR_KEYS = ['psGatewayId', 'psDevice', 'psSchedule', 'power_switch']
 
 const MONITORING_ERROR_KEYS = [
   'mgmtCheckInterval', 'mgmtCpuWarning', 'mgmtMemoryWarning', 'mgmtStorageWarnings', 'mgmtStorageMonitoring',
@@ -312,7 +324,7 @@ function tabForErrors(errs) {
 function validateForm(form, savedImage) {
   const errs = {}
   if (!form.name.trim()) errs.name = 'Required'
-  if (!form.url.trim() && form.mgmtType !== 'ssh-server' && form.category !== 'workplace') errs.url = 'Required'
+  if (!form.url.trim() && !urlOptional(form)) errs.url = 'Required'
   if (form.iconType === 'emoji' && !form.iconEmoji) errs.iconEmoji = 'Select an emoji'
   if (form.iconType === 'upload' && !(form.iconImage || savedImage)) errs.iconImage = 'Choose an image'
   if (canHavePowerSwitch(form) && form.psEnabled) {
@@ -320,6 +332,10 @@ function validateForm(form, savedImage) {
     if (!form.psGatewayId) errs.psGatewayId = 'Choose a gateway'
     if (!device) errs.psDevice = 'Required'
     else if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) errs.psDevice = 'Letters, numbers, spaces, . - _ only'
+    for (const e of form.psSchedule) {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)) { errs.psSchedule = 'Enter a time for each event'; break }
+      if (e.days.length === 0) { errs.psSchedule = `${e.time}: choose at least one day`; break }
+    }
   }
   if (form.mgmtType !== 'none') {
     if (form.mgmtType === 'ssh-compose') {
@@ -344,9 +360,9 @@ function validateForm(form, savedImage) {
 
 // ─── Small field components ───────────────────────────────────────────────────
 
-function Field({ label, error, required, children }) {
+function Field({ id, label, error, required, children }) {
   return (
-    <div>
+    <div id={id}>
       <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
         {label}{required && <span className="text-red-500 ml-0.5">*</span>}
       </label>
@@ -375,9 +391,10 @@ function SshKeyInfoPopover() {
   }, [open])
 
   return (
-    <div className="relative inline-flex" ref={ref}>
+    <div id="item-form-ssh-key-info" className="relative inline-flex" ref={ref}>
       <button
         type="button"
+        id="item-form-ssh-key-info-btn"
         onClick={() => setOpen(o => !o)}
         className="text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors leading-none"
         title="How to set up SSH keys"
@@ -390,7 +407,7 @@ function SshKeyInfoPopover() {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-5 z-50 w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl p-3 text-xs text-gray-700 dark:text-gray-300 flex flex-col gap-2">
+        <div id="item-form-ssh-key-info-panel" className="absolute left-0 top-5 z-50 w-80 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl p-3 text-xs text-gray-700 dark:text-gray-300 flex flex-col gap-2">
           <p className="font-semibold text-gray-900 dark:text-white">Setting up SSH key access</p>
           <p>1. Generate a key pair on the dashboard host:</p>
           <pre className="bg-gray-100 dark:bg-gray-800 rounded px-2 py-1.5 text-gray-800 dark:text-gray-200 overflow-x-auto whitespace-pre-wrap">{`ssh-keygen -t ed25519 \\\n  -f config/secrets/<filename> \\\n  -N ""`}</pre>
@@ -418,12 +435,12 @@ function StorageWarningsEditor({ rows, onChange, knownMounts, error }) {
   }
 
   return (
-    <Field label="Storage warnings" error={error}>
+    <Field id="item-form-storage-warnings-field" label="Storage warnings" error={error}>
       <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
         Show a warning when a mount point's usage reaches the given percentage. Mount points without an entry are not checked.
       </p>
       {rows.length > 0 && (
-        <div className="flex flex-col gap-1.5 mb-2">
+        <div id="item-form-storage-warnings-list" className="flex flex-col gap-1.5 mb-2">
           {rows.map((row, idx) => (
             <div key={idx} className="flex items-center gap-2">
               <input
@@ -431,7 +448,7 @@ function StorageWarningsEditor({ rows, onChange, knownMounts, error }) {
                 value={row.mount}
                 onChange={e => update(idx, 'mount', e.target.value)}
                 placeholder="/  or  C:\"
-                list="storage-mounts"
+                list="item-form-storage-mounts-list"
                 aria-label="Mount point"
               />
               <span className="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">warn at ≥</span>
@@ -458,12 +475,13 @@ function StorageWarningsEditor({ rows, onChange, knownMounts, error }) {
           ))}
         </div>
       )}
-      <datalist id="storage-mounts">
+      <datalist id="item-form-storage-mounts-list">
         {suggestions.map(m => <option key={m} value={m} />)}
       </datalist>
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
+          id="item-form-storage-warnings-add-btn"
           onClick={() => onChange([...rows, { mount: '', percent: '90' }])}
           className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
         >
@@ -494,12 +512,12 @@ function StorageMonitoringEditor({ rows, onChange, error }) {
   }
 
   return (
-    <Field label="Storage monitoring" error={error}>
+    <Field id="item-form-storage-monitoring-field" label="Storage monitoring" error={error}>
       <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
         Measures the storage used within a path (including subdirectories; symlinks are followed) and shows it in the server details, at most every 5 minutes. With a size set, a warning is shown once usage reaches it; leave it empty to only measure.
       </p>
       {rows.length > 0 && (
-        <div className="flex flex-col gap-1.5 mb-2">
+        <div id="item-form-storage-monitoring-list" className="flex flex-col gap-1.5 mb-2">
           {rows.map((row, idx) => (
             <div key={idx} className="flex items-center gap-2">
               <input
@@ -535,6 +553,7 @@ function StorageMonitoringEditor({ rows, onChange, error }) {
       )}
       <button
         type="button"
+        id="item-form-storage-monitoring-add-btn"
         onClick={() => onChange([...rows, { path: '', maxGb: '' }])}
         className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
       >
@@ -570,6 +589,7 @@ function TestToggle({ device, devices, disabledReason: reason, blockOff, onTest,
   return (
     <button
       type="button"
+      id="item-form-switch-test-toggle"
       role="switch"
       aria-checked={on}
       aria-label={`Test ${device || 'switch'}`}
@@ -583,16 +603,138 @@ function TestToggle({ device, devices, disabledReason: reason, blockOff, onTest,
   )
 }
 
+// Footer buttons of the dialog: icon on phones, text from sm up
+const FOOTER_BUTTON = 'text-sm rounded px-3 sm:px-4 py-2 sm:py-1.5 disabled:opacity-50 transition-colors flex items-center justify-center'
+
+const svgIcon = children => (
+  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+)
+
+const ICONS = {
+  trash: svgIcon(<><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2" /></>),
+  copy: svgIcon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" /></>),
+  cancel: svgIcon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>),
+  save: svgIcon(<polyline points="20 6 9 17 4 12" />),
+  add: svgIcon(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>),
+}
+
+function FooterLabel({ icon, text }) {
+  return (
+    <>
+      <span className="sm:hidden flex items-center">{icon}</span>
+      <span className="hidden sm:inline">{text}</span>
+    </>
+  )
+}
+
 const SMALL_BUTTON = 'text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
 
+const WEEKDAYS = [['mon', 'Mo'], ['tue', 'Tu'], ['wed', 'We'], ['thu', 'Th'], ['fri', 'Fr'], ['sat', 'Sa'], ['sun', 'Su']]
+const ALL_DAYS = WEEKDAYS.map(([d]) => d)
+
+// Scheduled on/off events of the plug: time, daily or weekdays, on/off
+function ScheduleEditor({ rows, onChange, isServer, error }) {
+  const rowInput = inputClass(false).replace('w-full ', '')
+
+  function update(idx, patch) {
+    onChange(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)))
+  }
+  function toggleDay(idx, day) {
+    const days = rows[idx].days.includes(day) ? rows[idx].days.filter(d => d !== day) : [...rows[idx].days, day]
+    update(idx, { days: ALL_DAYS.filter(d => days.includes(d)) })
+  }
+
+  return (
+    <Field id="item-form-switch-schedule-field" label="Schedule" error={error}>
+      <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
+        Switches at the given time (local time of the dashboard) – on only if the plug is not already on, off only if it is
+        not already off.{isServer && ' Off shuts the server down over SSH first.'}
+      </p>
+      {rows.length > 0 && (
+        <div id="item-form-switch-schedule-list" className="flex flex-col gap-2 mb-2">
+          {rows.map((row, idx) => {
+            const daily = row.days.length === ALL_DAYS.length
+            return (
+              <div key={idx} className="flex flex-wrap items-center gap-2 border border-gray-200 dark:border-gray-700 rounded px-2 py-1.5">
+                <input
+                  type="time"
+                  className={`${rowInput} w-[6.5rem]`}
+                  value={row.time}
+                  onChange={e => update(idx, { time: e.target.value })}
+                  aria-label="Time"
+                />
+                <select
+                  className={`${rowInput} w-[4.5rem]`}
+                  value={row.action}
+                  onChange={e => update(idx, { action: e.target.value })}
+                  aria-label="Action"
+                >
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => update(idx, { days: daily ? [] : [...ALL_DAYS] })}
+                  aria-pressed={daily}
+                  className={`text-xs px-2 py-1 rounded border ${daily ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300'}`}
+                >
+                  Daily
+                </button>
+                <span className="flex gap-0.5" role="group" aria-label="Weekdays">
+                  {WEEKDAYS.map(([day, short]) => {
+                    const on = row.days.includes(day)
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => toggleDay(idx, day)}
+                        aria-pressed={on}
+                        aria-label={day}
+                        className={`text-[11px] w-6 h-6 rounded ${on ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-100 font-medium' : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+                      >
+                        {short}
+                      </button>
+                    )
+                  })}
+                </span>
+                <span className="flex-1" />
+                <button
+                  type="button"
+                  onClick={() => onChange(rows.filter((_, i) => i !== idx))}
+                  title="Remove event"
+                  aria-label="Remove event"
+                  className="text-gray-400 hover:text-red-500 text-sm leading-none px-1"
+                >
+                  ✕
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <button
+        type="button"
+        className={SMALL_BUTTON}
+        id="item-form-switch-schedule-add-btn"
+        onClick={() => onChange([...rows, { time: '', days: [...ALL_DAYS], action: rows.length % 2 ? 'off' : 'on' }])}
+      >
+        + Add event
+      </button>
+    </Field>
+  )
+}
+
 // Switch sheet of a server / workplace: the zigbee plug (gateway + device) that powers it
-function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, errors }) {
+function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, errors, hookItemId, token }) {
   const [testResult, setTestResult] = useState(null) // { msg, isError }
   const gatewayName = gateways.find(g => g.id === form.psGatewayId)?.name
 
   if (!form.psEnabled) {
     return (
-      <div className="flex flex-col gap-3 items-start">
+      <div id="item-form-switch-sheet" className="flex flex-col gap-3 items-start">
         <p className="text-xs text-gray-500 dark:text-gray-400">
           No power switch connected. Connect a Zigbee plug to get a power button on this item&apos;s card
           {form.mgmtType === 'ssh-server' && '; switching it off shuts the server down over SSH first'}.
@@ -602,6 +744,7 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
           : (
             <button
               type="button"
+              id="item-form-switch-add-btn"
               className={SMALL_BUTTON}
               onClick={() => {
                 set('psEnabled', true)
@@ -616,7 +759,7 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div id="item-form-switch-sheet" className="flex flex-col gap-3">
       <p className="text-xs text-gray-500 dark:text-gray-400">
         The Zigbee plug that powers this item. Its card gets a power button
         {form.mgmtType === 'ssh-server' && '; switching off shuts the server down over SSH first'}.
@@ -626,6 +769,7 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
           <select
             className={inputClass(errors.psGatewayId)}
             value={form.psGatewayId}
+            id="item-form-switch-gateway-select"
             onChange={e => set('psGatewayId', e.target.value)}
             aria-label="Gateway"
           >
@@ -638,10 +782,11 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
             <input
               className={inputClass(errors.psDevice)}
               value={form.psDevice}
+              id="item-form-switch-device-input"
               onChange={e => set('psDevice', e.target.value)}
               placeholder="Steckdose4"
               aria-label="Device"
-              list="zigbee-devices"
+              list="item-form-zigbee-devices-list"
             />
             <TestToggle
               device={form.psDevice.trim()}
@@ -652,7 +797,7 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
               onResult={(msg, isError) => setTestResult({ msg, isError })}
             />
           </div>
-          <datalist id="zigbee-devices">
+          <datalist id="item-form-zigbee-devices-list">
             {devices.map(d => <option key={d.name} value={d.name} />)}
           </datalist>
         </Field>
@@ -661,14 +806,22 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
         Device = Zigbee2MQTT friendly name{gatewayName ? ` on ${gatewayName}` : ''}. The toggle tests the plug right away.
       </p>
       {testResult && (
-        <p className={`text-xs ${testResult.isError ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+        <p id="item-form-switch-test-result" className={`text-xs ${testResult.isError ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
           {testResult.msg}
         </p>
       )}
+      <ScheduleEditor
+        rows={form.psSchedule}
+        onChange={rows => set('psSchedule', rows)}
+        isServer={form.mgmtType === 'ssh-server'}
+        error={errors.psSchedule}
+      />
+      <SwitchHookPanel itemId={hookItemId} token={token} isServer={form.mgmtType === 'ssh-server'} />
       <div>
         <button
           type="button"
           className={`${SMALL_BUTTON} hover:text-red-600 dark:hover:text-red-400`}
+          id="item-form-switch-remove-btn"
           onClick={() => { set('psEnabled', false); setTestResult(null) }}
         >
           Remove switch
@@ -693,11 +846,11 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   const [knownMounts, setKnownMounts] = useState([])
   const [tabState, setTab] = useState('main')
   // Monitoring only exists for SSH servers, Switches (connected plugs) for zigbee gateways,
-  // Switch (the plug that powers the item) for SSH servers and workplaces; a workplace has no other sheets
+  // Switch (the plug that powers the item) for servers, SSH servers and workplaces; a workplace has no other sheets
   const visibleTabs = form.category === 'workplace'
     ? TABS.filter(([t]) => t === 'main' || t === 'switch')
     : TABS.filter(([t]) => (t !== 'monitoring' || form.mgmtType === 'ssh-server')
-      && (t !== 'switch' || form.mgmtType === 'ssh-server')
+      && (t !== 'switch' || canHavePowerSwitch(form))
       && (t !== 'switches' || form.category === 'zigbee-gateway'))
   const tab = visibleTabs.some(([t]) => t === tabState) ? tabState
     : visibleTabs.some(([t]) => t === 'mgmt') && tabState === 'monitoring' ? 'mgmt' : 'main'
@@ -915,23 +1068,25 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
   const err = (key) => errors[key] || serverErrors[key] || serverErrors[`management.${key.replace('mgmt', '').toLowerCase()}`]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
+    <div id="item-form-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 p-4">
       <div
+        id="item-form-dialog"
         ref={dialogRef}
         className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col"
         style={tab !== 'main' && mainHeight.current ? { height: mainHeight.current } : undefined}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-white">{isEdit ? 'Edit item' : 'Add item'}</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
+        <div id="item-form-header" className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <h2 id="item-form-title" className="text-base font-semibold text-gray-900 dark:text-white">{isEdit ? 'Edit item' : 'Add item'}</h2>
+          <button id="item-form-close-btn" onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-lg leading-none">✕</button>
         </div>
 
         {/* Sheet tabs */}
-        <div className="flex gap-1 px-4 border-b border-gray-200 dark:border-gray-700" role="tablist">
+        <div id="item-form-tabs" className="flex gap-1 px-4 border-b border-gray-200 dark:border-gray-700" role="tablist">
           {visibleTabs.map(([value, label]) => (
             <button
               key={value}
+              id={`item-form-tab-${value}`}
               type="button"
               role="tab"
               aria-selected={tab === value}
@@ -951,10 +1106,10 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
         </div>
 
         {/* Scrollable body */}
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-4">
+        <form id="item-form" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-4">
 
           {serverErrors._general && (
-            <p className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">{serverErrors._general}</p>
+            <p id="item-form-general-error" className="text-sm text-red-600 bg-red-50 rounded px-3 py-2">{serverErrors._general}</p>
           )}
 
           {tab === 'main' && (<>
@@ -964,6 +1119,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               <input
                 className={inputClass(err('name'))}
                 value={form.name}
+                id="item-form-name-input"
                 onChange={e => set('name', e.target.value)}
                 placeholder="My API"
               />
@@ -973,6 +1129,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                 className={`${inputClass(err('id'))} ${isEdit ? 'bg-gray-50 dark:bg-gray-600 text-gray-500' : ''}`}
                 value={form.id}
                 readOnly={isEdit}
+                id="item-form-id-input"
                 onChange={e => { setIdTouched(true); set('id', e.target.value) }}
                 placeholder="my-api"
               />
@@ -984,6 +1141,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               <select
                 className={inputClass(false)}
                 value={form.category}
+                id="item-form-category-select"
                 onChange={e => setCategory(e.target.value)}
               >
                 {CATEGORIES.map(c => <option key={c} value={c}>{CATEGORY_LABELS[c] ?? c}</option>)}
@@ -993,6 +1151,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               <input
                 className={inputClass(false)}
                 value={form.tags}
+                id="item-form-tags-input"
                 onChange={e => set('tags', e.target.value)}
                 placeholder="docker, api"
               />
@@ -1000,10 +1159,11 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
           </div>
 
           {!isWorkplace && (
-          <Field label="URL" required={form.mgmtType !== 'ssh-server'} error={err('url')}>
+          <Field label="URL" required={!urlOptional(form)} error={err('url')}>
             <input
               className={inputClass(err('url'))}
               value={form.url}
+              id="item-form-url-input"
               onChange={e => set('url', e.target.value)}
               placeholder="https://api.example.com"
             />
@@ -1015,6 +1175,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               <input
                 className={inputClass(false)}
                 value={form.healthCheck}
+                id="item-form-health-check-input"
                 onChange={e => set('healthCheck', e.target.value)}
                 placeholder="https://api.example.com/health  (defaults to URL)"
               />
@@ -1026,6 +1187,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               className={`${inputClass(false)} resize-none`}
               rows={2}
               value={form.description}
+              id="item-form-description-textarea"
               onChange={e => set('description', e.target.value)}
               placeholder="Short description shown on the card"
             />
@@ -1038,6 +1200,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               {[['favicon', isWorkplace ? 'Letter' : 'Favicon'], ['emoji', 'Emoji'], ['upload', 'Upload']].map(([value, label]) => (
                 <label key={value} className="flex items-center gap-1.5 text-xs cursor-pointer text-gray-700 dark:text-gray-300">
                   <input
+                    id={`item-form-icon-type-${value}-radio`}
                     type="radio"
                     name="iconType"
                     value={value}
@@ -1059,6 +1222,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                     : <span className="text-xs text-gray-400 dark:text-gray-500">{iconLoading ? 'Loading…' : 'No icon'}</span>}
                   <button
                     type="button"
+                    id="item-form-icon-reload-btn"
                     onClick={handleReloadIcon}
                     disabled={iconLoading}
                     title="Load the app icon / favicon again"
@@ -1073,6 +1237,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                 <button
                   ref={emojiButtonRef}
                   type="button"
+                  id="item-form-emoji-btn"
                   onClick={() => setEmojiPickerOpen(o => !o)}
                   aria-haspopup="menu"
                   aria-expanded={emojiPickerOpen}
@@ -1094,6 +1259,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                     : <span className="text-xs text-gray-400 dark:text-gray-500">{iconUpload.loading || (isEdit && item.iconImageId && !savedImage) ? 'Loading…' : 'No image'}</span>}
                   <button
                     type="button"
+                    id="item-form-icon-upload-btn"
                     onClick={() => iconFileRef.current?.click()}
                     disabled={iconUpload.loading}
                     title="Upload an image file as icon"
@@ -1107,6 +1273,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                 ref={iconFileRef}
                 type="file"
                 accept={ICON_UPLOAD_ACCEPT}
+                id="item-form-icon-file-input"
                 onChange={handleIconFile}
                 className="hidden"
                 aria-label="Icon image file"
@@ -1130,6 +1297,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   <input
                     type="checkbox"
                     checked={form.iconInvertDark}
+                    id="item-form-icon-invert-dark-checkbox"
                     onChange={e => set('iconInvertDark', e.target.checked)}
                     className="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
                   />
@@ -1149,7 +1317,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
           {/* Switches sheet (zigbee gateways) */}
           {tab === 'switches' && (
-          <div className="flex flex-col gap-3">
+          <div id="item-form-switches-sheet" className="flex flex-col gap-3">
             <p className="text-xs text-gray-500 dark:text-gray-400">
               Zigbee2MQTT gateway: the dashboard connects to the WebSocket API at the item URL + <code>/api</code>.
             </p>
@@ -1159,6 +1327,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                 <input
                   className={inputClass(serverErrors['zigbee.token_file'])}
                   value={form.mgmtTokenFile}
+                  id="item-form-token-file-input"
                   onChange={e => set('mgmtTokenFile', e.target.value)}
                   placeholder="z2m_token  (optional — only if frontend auth_token is set)"
                 />
@@ -1166,7 +1335,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
             </Field>
             <Field label="Connected devices">
               <p className="text-xs text-gray-400 dark:text-gray-500 mb-2">
-                Plugs are connected in the item they power: open a server (SSH server management) or workplace
+                Plugs are connected in the item they power: open a server or workplace
                 item and add the plug on its <strong>Switch</strong> sheet.
               </p>
               {isEdit
@@ -1185,13 +1354,15 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               devices={zigbeeDevices}
               blockOff={blockOff}
               onTest={testZigbeeSwitch}
-              errors={{ psGatewayId: err('psGatewayId'), psDevice: err('psDevice') || serverErrors.power_switch }}
+              hookItemId={isEdit && item.powerSwitchConfig ? item.id : null}
+              token={token}
+              errors={{ psGatewayId: err('psGatewayId'), psDevice: err('psDevice') || serverErrors.power_switch, psSchedule: err('psSchedule') }}
             />
           )}
 
           {/* Remote management sheet */}
           {tab === 'mgmt' && (
-          <div className="flex flex-col gap-3">
+          <div id="item-form-mgmt-sheet" className="flex flex-col gap-3">
             <div>
               <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">Management type</p>
               <div className="flex gap-3">
@@ -1200,6 +1371,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   return (
                     <label key={t} className={`flex items-center gap-1.5 text-xs cursor-pointer ${disabled ? 'text-gray-400 dark:text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
                       <input
+                        id={`item-form-mgmt-type-${t}-radio`}
                         type="radio"
                         name="mgmtType"
                         value={t}
@@ -1221,6 +1393,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                     <select
                       className={inputClass(err('mgmtServerId'))}
                       value={form.mgmtServerId}
+                      id="item-form-mgmt-server-select"
                       onChange={e => set('mgmtServerId', e.target.value)}
                     >
                       <option value="">Select a server…</option>
@@ -1237,6 +1410,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                           <input
                             className={inputClass(err('mgmtHost'))}
                             value={form.mgmtHost}
+                            id="item-form-mgmt-host-input"
                             onChange={e => set('mgmtHost', e.target.value)}
                             placeholder="192.168.1.100"
                           />
@@ -1246,6 +1420,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                         <input
                           className={inputClass(false)}
                           value={form.mgmtPort}
+                          id="item-form-mgmt-port-input"
                           onChange={e => set('mgmtPort', e.target.value)}
                           placeholder="22"
                         />
@@ -1256,6 +1431,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <input
                         className={inputClass(err('mgmtUser'))}
                         value={form.mgmtUser}
+                        id="item-form-mgmt-user-input"
                         onChange={e => set('mgmtUser', e.target.value)}
                         placeholder="pi"
                       />
@@ -1267,6 +1443,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                         <input
                           className={inputClass(err('mgmtSshKey') || serverErrors['management.ssh_key'])}
                           value={form.mgmtSshKey}
+                          id="item-form-mgmt-ssh-key-input"
                           onChange={e => set('mgmtSshKey', e.target.value)}
                           placeholder="rpi_home_key"
                         />
@@ -1280,6 +1457,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <select
                         className={inputClass(false)}
                         value={form.mgmtOs}
+                        id="item-form-mgmt-os-select"
                         onChange={e => set('mgmtOs', e.target.value)}
                       >
                         {OS_OPTIONS.map(os => (
@@ -1292,6 +1470,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <input
                         type="checkbox"
                         checked={form.mgmtAllowReboot}
+                        id="item-form-mgmt-allow-reboot-checkbox"
                         onChange={e => set('mgmtAllowReboot', e.target.checked)}
                         className="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
                       />
@@ -1306,6 +1485,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <input
                         className={inputClass(err('mgmtComposeDir') || serverErrors['management.compose_dir'])}
                         value={form.mgmtComposeDir}
+                        id="item-form-mgmt-compose-dir-input"
                         onChange={e => set('mgmtComposeDir', e.target.value)}
                         placeholder="/home/pi/apps/my-api"
                       />
@@ -1314,6 +1494,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <input
                         className={inputClass(false)}
                         value={form.mgmtComposeFile}
+                        id="item-form-mgmt-compose-file-input"
                         onChange={e => set('mgmtComposeFile', e.target.value)}
                         placeholder="docker-compose-zigbee.yml  (optional — omit to use default)"
                       />
@@ -1322,6 +1503,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                       <input
                         className={inputClass(false)}
                         value={form.mgmtComposeService}
+                        id="item-form-mgmt-compose-service-input"
                         onChange={e => set('mgmtComposeService', e.target.value)}
                         placeholder="api  (optional — omit to restart all services)"
                       />
@@ -1335,7 +1517,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
           {/* Monitoring sheet (SSH servers only) */}
           {tab === 'monitoring' && (
-          <div className="flex flex-col gap-4">
+          <div id="item-form-monitoring-sheet" className="flex flex-col gap-4">
             <div className="grid grid-cols-3 gap-3">
               <Field label="Check every (s)" error={errors.mgmtCheckInterval || serverErrors['management.check_interval']}>
                 <input
@@ -1343,6 +1525,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   type="number"
                   min="10"
                   value={form.mgmtCheckInterval}
+                  id="item-form-monitoring-check-interval-input"
                   onChange={e => set('mgmtCheckInterval', e.target.value)}
                   placeholder="60"
                 />
@@ -1354,6 +1537,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   min="1"
                   max="100"
                   value={form.mgmtCpuWarning}
+                  id="item-form-monitoring-cpu-warning-input"
                   onChange={e => set('mgmtCpuWarning', e.target.value)}
                   placeholder="off"
                 />
@@ -1365,6 +1549,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
                   min="1"
                   max="100"
                   value={form.mgmtMemoryWarning}
+                  id="item-form-monitoring-memory-warning-input"
                   onChange={e => set('mgmtMemoryWarning', e.target.value)}
                   placeholder="off"
                 />
@@ -1391,7 +1576,7 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
 
           {/* Security sheet: sources of the security logging */}
           {tab === 'security' && (
-          <div className="flex flex-col gap-4">
+          <div id="item-form-security-sheet" className="flex flex-col gap-4">
             <Field label="Security log sources">
               <SecuritySourcesField token={token} value={form.securitySources} onChange={v => set('securitySources', v)}
                 error={err('securitySources') || serverErrors.security_sources} inputClassName={inputClass(err('securitySources') || serverErrors.security_sources)} />
@@ -1401,40 +1586,54 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
         </form>
 
         {/* Footer */}
-        <div className="flex items-center gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+        <div id="item-form-footer" className="flex items-center gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+          {/* Phones: icons instead of text (the label stays as tooltip and accessible name) */}
           {isEdit && onDelete && (
             <DeleteButton
+              id="item-form-delete-btn"
               item={item}
+              title="Delete"
               onDelete={async id => { await onDelete(id); onClose() }}
-              className="text-sm border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 rounded px-4 py-1.5 hover:bg-red-50 dark:hover:bg-red-950 disabled:opacity-50 transition-colors"
+              className={`${FOOTER_BUTTON} border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950`}
             >
-              Delete
+              <FooterLabel icon={ICONS.trash} text="Delete" />
             </DeleteButton>
           )}
           {isEdit && (
             <button
               type="button"
+              id="item-form-save-copy-btn"
               onClick={handleSaveAsCopy}
               disabled={loading}
-              className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+              title="Save as copy"
+              aria-label="Save as copy"
+              className={`${FOOTER_BUTTON} border border-gray-300 dark:border-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700`}
             >
-              Save as copy
+              <FooterLabel icon={ICONS.copy} text="Save as copy" />
             </button>
           )}
           <span className="flex-1" />
           <button
             type="button"
+            id="item-form-cancel-btn"
             onClick={onClose}
-            className="text-sm border border-gray-300 dark:border-gray-600 dark:text-gray-300 rounded px-4 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            title="Cancel"
+            aria-label="Cancel"
+            className={`${FOOTER_BUTTON} border border-gray-300 dark:border-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700`}
           >
-            Cancel
+            <FooterLabel icon={ICONS.cancel} text="Cancel" />
           </button>
           <button
+            id="item-form-save-btn"
             onClick={handleSubmit}
             disabled={loading}
-            className="text-sm bg-blue-600 text-white rounded px-4 py-1.5 hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            title={isEdit ? 'Save changes' : 'Add item'}
+            aria-label={isEdit ? 'Save changes' : 'Add item'}
+            className={`${FOOTER_BUTTON} bg-blue-600 text-white hover:bg-blue-700`}
           >
-            {loading ? 'Saving…' : isEdit ? 'Save changes' : 'Add item'}
+            {loading
+              ? <FooterLabel icon={<span className="leading-none">…</span>} text="Saving…" />
+              : <FooterLabel icon={isEdit ? ICONS.save : ICONS.add} text={isEdit ? 'Save changes' : 'Add item'} />}
           </button>
         </div>
       </div>

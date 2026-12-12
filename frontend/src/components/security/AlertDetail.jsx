@@ -31,7 +31,7 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
     return (
       <div className="p-4">
         <p className="text-sm text-red-600 dark:text-red-400">{/not found|404/i.test(error) ? `Alert #${id} not found.` : `Error: ${error}`}</p>
-        <button onClick={onBack} className="mt-2 text-sm text-blue-600 dark:text-blue-400">← All alerts</button>
+        <button id="security-alert-detail-back-btn" onClick={onBack} className="mt-2 text-sm text-blue-600 dark:text-blue-400">← All alerts</button>
       </div>
     )
   }
@@ -55,13 +55,13 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
   // From sm on (not on smartphones) the summary and the actions stay in place and only the
   // part from "IP addresses" on scrolls; on smartphones the whole page scrolls.
   return (
-    <div className="sm:h-full sm:flex sm:flex-col sm:min-h-0">
-      <div className="p-4 space-y-4 sm:shrink-0 border-b border-gray-100 dark:border-gray-700">
-        <button onClick={onBack} className="text-sm text-blue-600 dark:text-blue-400">← All alerts</button>
+    <div id="security-alert-detail" className="sm:h-full sm:flex sm:flex-col sm:min-h-0">
+      <div id="security-alert-detail-summary" className="p-4 space-y-4 sm:shrink-0 border-b border-gray-100 dark:border-gray-700">
+        <button id="security-alert-detail-back-btn" onClick={onBack} className="text-sm text-blue-600 dark:text-blue-400">← All alerts</button>
         <div>
           <div className="flex items-start gap-2">
             <SeverityBadge severity={alert.severity} className="mt-1" />
-            <h3 className="text-base font-semibold text-gray-900 dark:text-white">{alert.title}</h3>
+            <h3 id="security-alert-detail-title" className="text-base font-semibold text-gray-900 dark:text-white">{alert.title}</h3>
           </div>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             Alert #{alert.id} · rule <code>{alert.rule_id}</code>{rule?.threshold && ` (≥ ${rule.threshold.count} in ${rule.threshold.window})`} ·
@@ -79,21 +79,21 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
         </div>
 
         {alert.status !== 'resolved' && (
-          <section className="flex flex-wrap items-center gap-2">
-            <input value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" maxLength={500}
+          <section id="security-alert-detail-actions" className="flex flex-wrap items-center gap-2">
+            <input id="security-alert-detail-note-input" value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" maxLength={500}
               className="flex-1 min-w-[12rem] text-sm px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white" />
             {alert.status === 'open' && (
-              <button disabled={busy} onClick={() => act('ack')} className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">✓ Acknowledge</button>
+              <button id="security-alert-detail-ack-btn" disabled={busy} onClick={() => act('ack')} className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">✓ Acknowledge</button>
             )}
-            <button disabled={busy} onClick={() => act('resolve')} className="text-sm px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">Resolve</button>
+            <button id="security-alert-detail-resolve-btn" disabled={busy} onClick={() => act('resolve')} className="text-sm px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50">Resolve</button>
             {actionError && <span className="text-xs text-red-600">{actionError}</span>}
           </section>
         )}
       </div>
 
-      <div className="p-4 space-y-4 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain">
+      <div id="security-alert-detail-body" className="p-4 space-y-4 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain">
         {ips.length > 0 && (
-          <section>
+          <section id="security-alert-detail-ips">
             <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">IP addresses</h4>
             {ips.map(ip => (
               <div key={ip.ip} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs py-1">
@@ -114,17 +114,17 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
         )}
 
         {rule?.advice && (
-          <section className="rounded-lg bg-blue-50 dark:bg-blue-950/40 px-3 py-2">
+          <section id="security-alert-detail-advice" className="rounded-lg bg-blue-50 dark:bg-blue-950/40 px-3 py-2">
             <h4 className="text-sm font-semibold text-blue-900 dark:text-blue-200">What to do?</h4>
             <p className="text-sm text-blue-900 dark:text-blue-100 whitespace-pre-line">{rule.advice}</p>
           </section>
         )}
 
-        <section>
+        <section id="security-alert-detail-events">
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
             <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Events ({events.length}{alert.count > events.length ? ` of ${alert.count}, samples` : ''})</h4>
             {onEvents && (
-              <button onClick={() => onEvents(alertEventFilter(alert, ips, users))} className="text-xs text-blue-600 dark:text-blue-400">
+              <button id="security-alert-detail-show-events-btn" onClick={() => onEvents(alertEventFilter(alert, ips, users))} className="text-xs text-blue-600 dark:text-blue-400">
                 Show events →
               </button>
             )}
