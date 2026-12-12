@@ -8,9 +8,9 @@ import { iconOpensDetails } from './ItemDetailsModal'
 
 const HEADER_BG = {
   project: 'bg-blue-100 dark:bg-blue-950',
-  server: 'bg-purple-100 dark:bg-purple-950',
-  tool: 'bg-emerald-100 dark:bg-emerald-950',
-  'zigbee-gateway': 'bg-emerald-100 dark:bg-emerald-950',
+  server: 'bg-emerald-100 dark:bg-emerald-950',
+  tool: 'bg-purple-100 dark:bg-purple-950',
+  'zigbee-gateway': 'bg-purple-100 dark:bg-purple-950',
   workplace: 'bg-amber-100 dark:bg-amber-950',
 }
 

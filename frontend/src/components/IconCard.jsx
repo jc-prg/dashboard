@@ -8,9 +8,9 @@ import { iconOpensDetails } from './ItemDetailsModal'
 // (950 at half opacity blends with the gray-900 page background)
 const TILE_BG = {
   project: 'bg-blue-50 dark:bg-blue-950/50',
-  server: 'bg-purple-50 dark:bg-purple-950/50',
-  tool: 'bg-emerald-50 dark:bg-emerald-950/50',
-  'zigbee-gateway': 'bg-emerald-50 dark:bg-emerald-950/50',
+  server: 'bg-emerald-50 dark:bg-emerald-950/50',
+  tool: 'bg-purple-50 dark:bg-purple-950/50',
+  'zigbee-gateway': 'bg-purple-50 dark:bg-purple-950/50',
   workplace: 'bg-amber-50 dark:bg-amber-950/50',
 }
 
@@ -18,9 +18,9 @@ const TILE_BG = {
 // The tile itself already carries the category background, so the letter box is lightened.
 const FALLBACK_BG = {
   project: 'bg-white/70 text-blue-700 dark:bg-gray-900/40 dark:text-blue-300',
-  server: 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
-  tool: 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
-  'zigbee-gateway': 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
+  server: 'bg-white/70 text-emerald-700 dark:bg-gray-900/40 dark:text-emerald-300',
+  tool: 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
+  'zigbee-gateway': 'bg-white/70 text-purple-700 dark:bg-gray-900/40 dark:text-purple-300',
   workplace: 'bg-white/70 text-amber-700 dark:bg-gray-900/40 dark:text-amber-300',
 }
 

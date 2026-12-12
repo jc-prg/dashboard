@@ -24,9 +24,9 @@ export function Row({ label, value, warn, title, always = false }) {
 export function Section({ id, title, aside, children }) {
   return (
     <section id={id} className="pt-3 first:pt-1">
-      <div className="flex items-baseline justify-between gap-2 pb-1 border-b border-gray-200 dark:border-gray-700">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</h3>
-        {aside && <span className="text-[11px] text-gray-400 dark:text-gray-500">{aside}</span>}
+      <div className="flex items-baseline justify-between gap-2 px-2 py-1 rounded bg-gray-50 dark:bg-gray-700/40">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-900 dark:text-white">{title}</h3>
+        {aside && <span className="text-[11px] text-gray-500 dark:text-gray-400">{aside}</span>}
       </div>
       {children}
     </section>

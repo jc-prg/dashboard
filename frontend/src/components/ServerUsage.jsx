@@ -5,6 +5,26 @@ import { Row, Section, ROW_GRID } from './DetailRows'
 const DEFAULT_CHECK_INTERVAL_S = 60
 
 
+// df -h sizes ("241G", "1.5T", "512M", "20K") -> "241 GB", "1.5 TB", "512 MB", "20 kB"
+const DF_UNITS = { K: 'kB', M: 'MB', G: 'GB', T: 'TB', P: 'PB', E: 'EB' }
+export function formatDfSize(value) {
+  const m = /^([\d.,]+)\s*([KMGTPE])i?B?$/i.exec(String(value ?? '').trim())
+  return m ? `${m[1]} ${DF_UNITS[m[2].toUpperCase()]}` : value
+}
+
+// Percentage in bold, the amounts in brackets in normal weight
+function Amount({ pct, detail }) {
+  return <>{pct}{detail && <span className="font-normal"> ({detail})</span>}</>
+}
+
+// The backend reports memory as "<n>MB" (Linux /proc/meminfo, macOS vm_stat)
+export function formatMemGb(mb) {
+  const n = parseInt(mb, 10)
+  if (!Number.isFinite(n)) return mb
+  const gb = n / 1024
+  return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB`
+}
+
 function formatGb(bytes) {
   const gb = bytes / 1024 ** 3
   return `${gb < 10 ? gb.toFixed(2) : gb.toFixed(1)} GB`
@@ -12,7 +32,7 @@ function formatGb(bytes) {
 
 // Size with a fitting unit for the per-entry breakdown (entries are often far below 1 GB)
 function formatSize(bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const units = ['B', 'kB', 'MB', 'GB', 'TB']
   let value = bytes
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
@@ -194,7 +214,7 @@ export default function ServerUsage({ item, details }) {
               always
               label={`Memory${mgmt?.memoryWarning ? ` (warn ≥ ${mgmt.memoryWarning}%)` : ''}`}
               value={data.memUsed && data.memTotal
-                ? withBadge(warningOf('memory'), `${Math.round(parseInt(data.memUsed) / parseInt(data.memTotal) * 100)}% (${data.memUsed} of ${data.memTotal})`)
+                ? withBadge(warningOf('memory'), <Amount pct={`${Math.round(parseInt(data.memUsed) / parseInt(data.memTotal) * 100)}%`} detail={`${formatMemGb(data.memUsed)} of ${formatMemGb(data.memTotal)}`} />)
                 : null}
               warn={!!warningOf('memory')}
             />
@@ -209,7 +229,7 @@ export default function ServerUsage({ item, details }) {
                   <Row
                     key={mount}
                     label={<><span className="font-mono">{mount}</span>{threshold ? ` (warn ≥ ${threshold.percent}%)` : ''}</>}
-                    value={<span className="inline-flex items-center gap-1">{warning && <WarningBadge warnings={[warning]} size={12} />}{`${pct} (${used}${total ? ` of ${total}` : ''})`}</span>}
+                    value={<span className="inline-flex items-center gap-1">{warning && <WarningBadge warnings={[warning]} size={12} />}<span><Amount pct={pct} detail={used && `${formatDfSize(used)}${total ? ` of ${formatDfSize(total)}` : ''}`} /></span></span>}
                     warn={!!warning}
                   />
                 )
