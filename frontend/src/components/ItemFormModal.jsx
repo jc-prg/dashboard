@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import DeleteButton from './DeleteButton'
 import ZigbeeSwitchList from './ZigbeeSwitchList'
 import SwitchHookPanel from './SwitchHookPanel'
+import ShutdownAnnouncePanel from './ShutdownAnnouncePanel'
 import { EmojiMenu } from './EmojiPicker'
 import { securityGet } from '../hooks/useSecurity'
 import { OS_OPTIONS, OS_LABELS } from '../data/osOptions'
@@ -115,7 +116,7 @@ function emptyForm() {
     mgmtStorageMonitoring: [],
     mgmtComposeDir: '', mgmtComposeFile: '', mgmtComposeService: '',
     mgmtTokenFile: '',
-    psEnabled: false, psGatewayId: '', psDevice: '', psSchedule: [],
+    psEnabled: false, psGatewayId: '', psDevice: '', psSchedule: [], psShutdownWarning: '1',
   }
 }
 
@@ -155,6 +156,7 @@ function itemToForm(item) {
     psGatewayId: item.powerSwitchConfig?.gatewayId || '',
     psDevice: item.powerSwitchConfig?.device || '',
     psSchedule: (item.powerSwitchConfig?.schedule || []).map(e => ({ time: e.time, days: [...e.days], action: e.action })),
+    psShutdownWarning: String(item.powerSwitchConfig?.shutdownWarning || 1),
   }
 }
 
@@ -181,6 +183,10 @@ function formToBody(form, isEdit, savedImage) {
       gateway_id: form.psGatewayId,
       device: form.psDevice.trim(),
       schedule: form.psSchedule.map(e => ({ time: e.time, days: e.days.length === WEEKDAYS.length ? 'daily' : e.days, action: e.action })),
+    }
+    // lead time of the announced shutdown (Linux/macOS ssh-servers)
+    if (form.mgmtType === 'ssh-server' && form.mgmtOs !== 'windows') {
+      body.power_switch.shutdown_warning = Number(form.psShutdownWarning) || 1
     }
   }
   if (isWorkplace) return body
@@ -728,7 +734,7 @@ function ScheduleEditor({ rows, onChange, isServer, error }) {
 }
 
 // Switch sheet of a server / workplace: the zigbee plug (gateway + device) that powers it
-function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, errors, hookItemId, token }) {
+function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, errors, hookItemId, announceItemId, token }) {
   const [testResult, setTestResult] = useState(null) // { msg, isError }
   const gatewayName = gateways.find(g => g.id === form.psGatewayId)?.name
 
@@ -816,6 +822,16 @@ function PowerSwitchSheet({ form, set, gateways, devices, blockOff, onTest, erro
         isServer={form.mgmtType === 'ssh-server'}
         error={errors.psSchedule}
       />
+      {form.mgmtType === 'ssh-server' && (
+        <ShutdownAnnouncePanel
+          os={form.mgmtOs || 'linux'}
+          user={form.mgmtUser.trim()}
+          value={form.psShutdownWarning}
+          onChange={v => set('psShutdownWarning', v)}
+          testItemId={announceItemId}
+          token={token}
+        />
+      )}
       <SwitchHookPanel itemId={hookItemId} token={token} isServer={form.mgmtType === 'ssh-server'} />
       <div>
         <button
@@ -1385,6 +1401,9 @@ export default function ItemFormModal({ item, token, icon, onReloadIcon, servers
               blockOff={blockOff}
               onTest={testZigbeeSwitch}
               hookItemId={isEdit && item.powerSwitchConfig ? item.id : null}
+              // the test runs with the saved SSH settings, so only when they match the form
+              announceItemId={isEdit && item.managementInfo?.type === 'ssh-server'
+                && (item.managementInfo.os || 'linux') === form.mgmtOs ? item.id : null}
               token={token}
               errors={{ psGatewayId: err('psGatewayId'), psDevice: err('psDevice') || serverErrors.power_switch, psSchedule: err('psSchedule') }}
             />

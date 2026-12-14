@@ -4,6 +4,7 @@ const fs = require('fs')
 const yaml = require('js-yaml')
 const { normalizeItems, canHavePowerSwitch } = require('./itemShape')
 const { validateSchedule, cleanSchedule } = require('./powerSchedule')
+const { WARNING_MINUTES, DEFAULT_WARNING_MINUTES } = require('./shutdownAnnounce')
 
 const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 const SECRETS_PREFIX = '/app/config/secrets/'
@@ -123,6 +124,9 @@ function validatePowerSwitch(ps) {
   if (!device) return 'enter the device name'
   if (!ZIGBEE_DEVICE_RE.test(device) || /^bridge\b/i.test(device)) {
     return `device "${device}" may only contain letters, numbers, spaces, ., -, _ (max. 64)`
+  }
+  if (ps.shutdown_warning != null && !WARNING_MINUTES.includes(ps.shutdown_warning)) {
+    return `shutdown warning must be one of ${WARNING_MINUTES.join(', ')} minutes`
   }
   return validateSchedule(ps.schedule)
 }
@@ -250,6 +254,11 @@ function buildItem(data, id) {
     item.power_switch = { gateway_id: data.power_switch.gateway_id, device: data.power_switch.device.trim() }
     const schedule = cleanSchedule(data.power_switch.schedule)
     if (schedule.length) item.power_switch.schedule = schedule
+    // lead time of the announced shutdown (ssh-servers); the default is not written
+    const warning = data.power_switch.shutdown_warning
+    if (data.management?.type === 'ssh-server' && warning != null && warning !== DEFAULT_WARNING_MINUTES) {
+      item.power_switch.shutdown_warning = warning
+    }
   }
 
   const mgmt = data.management

@@ -160,11 +160,47 @@ describe('switchPower', () => {
       .mockResolvedValueOnce({ status: 'online' })   // before shutdown
       .mockResolvedValueOnce({ status: 'online' })   // still going down
       .mockResolvedValue({ status: 'offline' })
-    runSshCommand.mockResolvedValue({ code: null, stdout: '', stderr: '' })
+    runSshCommand.mockResolvedValue({ code: null, stdout: 'users: jean \ngui: dialog shown (jean, wayland)\nconsole: announced\nresult: shutdown', stderr: '' })
     const result = await zigbee.switchPower(gw, 'Plug1', false, all(), fast)
-    expect(runSshCommand).toHaveBeenCalledWith(expect.objectContaining({ host: '10.0.0.5', command: 'sudo shutdown -h now' }))
-    expect(result.output).toMatch(/NAS shut down/)
+    // Linux: announced shutdown script over stdin, default lead time 1 minute
+    expect(runSshCommand).toHaveBeenCalledWith(expect.objectContaining({
+      host: '10.0.0.5', command: 'sh -s -- 60', stdin: expect.stringContaining('dashboard-shutdown.cancel'),
+    }))
+    expect(runSshCommand.mock.calls[0][0].commandTimeoutMs).toBeGreaterThan(60000)
+    expect(result.output).toMatch(/NAS shut down \(announced: desktop: dialog shown \(jean, wayland\); terminals: announced\)/)
     expect(sent).toEqual([{ topic: 'Plug1/set', payload: { state: 'OFF' } }])
+  })
+
+  it('uses the configured lead time of the power switch', async () => {
+    tcpPing.mockResolvedValueOnce({ status: 'online' }).mockResolvedValue({ status: 'offline' })
+    runSshCommand.mockResolvedValue({ code: null, stdout: '', stderr: '' })
+    const slow = { ...server, power_switch: { ...server.power_switch, shutdown_warning: 3 } }
+    await zigbee.switchPower(gw, 'Plug1', false, [gw, slow], fast)
+    expect(runSshCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'sh -s -- 180' }))
+  })
+
+  it('keeps the power on when a logged-in user cancels the shutdown', async () => {
+    tcpPing.mockResolvedValue({ status: 'online' })
+    runSshCommand.mockResolvedValue({ code: 3, stdout: 'gui: dialog shown (jean, x11)\nconsole: announced\nresult: cancelled (desktop)', stderr: '' })
+    await expect(zigbee.switchPower(gw, 'Plug1', false, all(), fast))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/cancelled \(desktop\).*power left on/) })
+    expect(sent).toEqual([])
+  })
+
+  it('reports a shutdown without logged-in users', async () => {
+    tcpPing.mockResolvedValueOnce({ status: 'online' }).mockResolvedValue({ status: 'offline' })
+    runSshCommand.mockResolvedValue({ code: 0, stdout: 'users: none\nresult: shutdown', stderr: '' })
+    const result = await zigbee.switchPower(gw, 'Plug1', false, all(), fast)
+    expect(result.output).toMatch(/NAS shut down \(announced: nobody logged in\)/)
+  })
+
+  it('shuts windows servers down without announcement', async () => {
+    tcpPing.mockResolvedValueOnce({ status: 'online' }).mockResolvedValue({ status: 'offline' })
+    runSshCommand.mockResolvedValue({ code: null, stdout: '', stderr: '' })
+    const win = { ...server, management: { ...server.management, os: 'windows' } }
+    await zigbee.switchPower(gw, 'Plug1', false, [gw, win], fast)
+    expect(runSshCommand).toHaveBeenCalledWith(expect.objectContaining({ command: 'shutdown /s /t 0' }))
+    expect(runSshCommand.mock.calls[0][0].stdin).toBeUndefined()
   })
 
   it('tolerates a dropped SSH connection while the server goes down', async () => {

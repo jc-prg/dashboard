@@ -13,6 +13,7 @@ const { gatewayInfo, powerSwitchInfo, getDevices, syncGateways, testSwitch } = r
 const { normalizeDays } = require('../powerSchedule')
 const { getPowerHistory } = require('../powerHistory')
 const { getHook, createHook, removeHook, pruneHooks } = require('../switchHooks')
+const { warningMinutes, supportsAnnouncement, runAnnouncement, describeStatus } = require('../shutdownAnnounce')
 
 const SECRETS_PREFIX = '/app/config/secrets/'
 
@@ -112,6 +113,7 @@ function toResponse(item, allItems = safeLoadConfig()) {
       gatewayId: item.power_switch.gateway_id,
       device: item.power_switch.device,
       schedule: (item.power_switch.schedule || []).map(e => ({ time: e.time, days: normalizeDays(e.days), action: e.action })),
+      shutdownWarning: warningMinutes(item),
     } : null,
   }
 }
@@ -325,6 +327,38 @@ router.post('/:id/zigbee/devices/:device/:state', async (req, res) => {
     const error = sanitizeError(err.message)
     append({ type: 'action', itemId: id, itemName: `${item.name} / ${device}`, action, success: false, error })
     res.status(err.statusCode || 502).json({ error })
+  }
+})
+
+// Test of the announced shutdown (Switch sheet): the same terminal message and desktop dialog
+// for a few seconds, the server is never shut down → { success, output, status }
+router.post('/:id/shutdown-test', async (req, res) => {
+  let item
+  try {
+    item = loadConfig().find(i => i.id === req.params.id)
+  } catch (err) {
+    return res.status(500).json({ error: `Config error: ${err.message}` })
+  }
+  if (!item) return res.status(404).json({ error: 'Item not found' })
+  const mgmt = item.management
+  if (mgmt?.type !== 'ssh-server' || !supportsAnnouncement(mgmt.os)) {
+    return res.status(400).json({ error: 'The shutdown announcement is only available for Linux and macOS ssh-servers' })
+  }
+  const action = 'shutdown announcement (test)'
+  try {
+    const r = await runAnnouncement(mgmt, 0, { test: true })
+    const summary = describeStatus(r.status)
+    const result = r.status.result || ''
+    const success = r.code === 0 || r.code === 3
+    const output = success
+      ? `${summary || 'announced'}${result.startsWith('cancelled') ? ` – ${result}` : ''}`
+      : sanitizeError(r.stderr || r.stdout || `exit code ${r.code}`)
+    append({ type: 'action', itemId: item.id, itemName: item.name, action, success, ...(success ? {} : { error: output }) })
+    res.status(success ? 200 : 502).json(success ? { success, output, status: r.status } : { error: output })
+  } catch (err) {
+    const error = sanitizeError(err.message)
+    append({ type: 'action', itemId: item.id, itemName: item.name, action, success: false, error })
+    res.status(502).json({ error })
   }
 })
 

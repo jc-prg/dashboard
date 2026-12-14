@@ -13,6 +13,7 @@ const authRouter = require('./routes/auth')
 const itemsRouter = require('./routes/items')
 const actionsRouter = require('./routes/actions')
 const securityRouter = require('./routes/security')
+const shutdownSetupRouter = require('./routes/shutdownSetup')
 const { createHooksRouter } = require('./routes/hooks')
 const { getLog } = require('./auditLog')
 const { readSettings, updateSettings } = require('./settings')
@@ -99,6 +100,7 @@ app.use(secAdminLogger())      // 5. security log: admin.change after successful
 app.use('/api/auth', authRouter)
 app.use('/api/items', itemsRouter)
 app.use('/api/items', actionsRouter)
+app.use('/api/shutdown-setup', shutdownSetupRouter) // install.sh for the announced shutdown
 app.use('/api/security', securityRouter) // security logging, forwarded to seclog
 
 app.get('/api/audit-log', (req, res) => {

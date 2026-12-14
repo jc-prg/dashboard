@@ -22,6 +22,7 @@ const ROUTES = [
     m => ({ item: m[1], device: safeDecode(m[2]), state: m[3] })],
   ['POST', /\/api\/items\/([\w-]+)\/zigbee\/devices\/([^/]+)\/(on|off)$/, 'power switch tested', 'medium',
     m => ({ item: m[1], device: safeDecode(m[2]), state: m[3] })],
+  ['POST', /\/api\/items\/([\w-]+)\/shutdown-test$/, 'shutdown announcement tested', 'low', m => ({ item: m[1] })],
   ['POST', /\/api\/items\/([\w-]+)\/switch-hook$/, 'switch webhook key created', 'medium', m => ({ item: m[1] })],
   ['DELETE', /\/api\/items\/([\w-]+)\/switch-hook$/, 'switch webhook key removed', 'low', m => ({ item: m[1] })],
   ['PUT', /\/api\/settings$/, 'ui settings changed', 'info', () => ({})],

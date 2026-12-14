@@ -4,6 +4,7 @@ const fs = require('fs')
 const yaml = require('js-yaml')
 const { normalizeItems, canHavePowerSwitch } = require('./itemShape')
 const { validateSchedule, cleanSchedule } = require('./powerSchedule')
+const { WARNING_MINUTES } = require('./shutdownAnnounce')
 
 const CONFIG_PATH = process.env.CONFIG_PATH || '/app/config/items.yml'
 
@@ -53,6 +54,9 @@ function loadConfig() {
       if (!ps.gateway_id || !ps.device) throw new Error(`Item "${item.id}" power_switch needs gateway_id and device`)
       const scheduleError = validateSchedule(ps.schedule)
       if (scheduleError) throw new Error(`Item "${item.id}" power_switch: ${scheduleError}`)
+      if (ps.shutdown_warning != null && !WARNING_MINUTES.includes(ps.shutdown_warning)) {
+        throw new Error(`Item "${item.id}" power_switch.shutdown_warning must be one of ${WARNING_MINUTES.join(', ')} (minutes)`)
+      }
     }
 
     let actions = mgmt ? (MANAGEMENT_ACTIONS[mgmt.type] || []) : []
@@ -75,7 +79,10 @@ function loadConfig() {
       security_sources: item.security_sources || [],
       management: mgmt,
       zigbee,
-      power_switch: ps ? { gateway_id: ps.gateway_id, device: ps.device, schedule: cleanSchedule(ps.schedule) } : null,
+      power_switch: ps ? {
+        gateway_id: ps.gateway_id, device: ps.device, schedule: cleanSchedule(ps.schedule),
+        ...(ps.shutdown_warning != null ? { shutdown_warning: ps.shutdown_warning } : {}),
+      } : null,
       actions,
     }
   })

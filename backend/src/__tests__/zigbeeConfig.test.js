@@ -127,6 +127,30 @@ describe('addItem / updateItem / deleteItem', () => {
     expect(getWrittenItems().find(i => i.id === 'desk').power_switch).toEqual(plug('Plug1'))
   })
 
+  it('writes the shutdown lead time of an ssh-server (not the default, not for workplaces)', () => {
+    setItems([gateway()])
+    addItem({ name: 'NAS', category: 'server', management: sshMgmt, power_switch: { ...plug('A'), shutdown_warning: 3 } })
+    expect(getWrittenItems().find(i => i.id === 'nas').power_switch).toEqual({ ...plug('A'), shutdown_warning: 3 })
+    setItems([gateway()])
+    addItem({ name: 'NAS', category: 'server', management: sshMgmt, power_switch: { ...plug('A'), shutdown_warning: 1 } })
+    expect(getWrittenItems().find(i => i.id === 'nas').power_switch).toEqual(plug('A'))
+    setItems([gateway()])
+    addItem({ name: 'Desk', category: 'workplace', power_switch: { ...plug('B'), shutdown_warning: 2 } })
+    expect(getWrittenItems().find(i => i.id === 'desk').power_switch).toEqual(plug('B'))
+  })
+
+  it('accepts a lead time of 1–5 minutes only', () => {
+    const body = w => ({ name: 'NAS', category: 'server', management: sshMgmt, power_switch: { ...plug('A'), shutdown_warning: w } })
+    expect(validate(body(5))).toBeNull()
+    expect(validate(body(0))).toHaveProperty('power_switch')
+    expect(validate(body(6))).toHaveProperty('power_switch')
+    expect(validate(body('2'))).toHaveProperty('power_switch')
+    setItems([gateway(), { ...server, power_switch: { ...plug('A'), shutdown_warning: 10 } }])
+    expect(() => loadConfig()).toThrow(/shutdown_warning/)
+    setItems([gateway(), { ...server, power_switch: { ...plug('A'), shutdown_warning: 2 } }])
+    expect(loadConfig().find(i => i.id === 'nas').power_switch.shutdown_warning).toBe(2)
+  })
+
   it('rejects an unknown gateway and a plug that already powers another item', () => {
     setItems([desk])
     expect(() => addItem({ name: 'Lamp', category: 'workplace', power_switch: plug('A') })).toThrow(/not found/)

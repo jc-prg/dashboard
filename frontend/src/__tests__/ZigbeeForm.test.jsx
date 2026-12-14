@@ -251,3 +251,54 @@ describe('Switch sheet visibility', () => {
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('management')
   })
 })
+
+describe('shutdown announcement on the Switch sheet', () => {
+  it('saves the lead time, downloads install.sh and runs the test', async () => {
+    mockFetch()
+    const base = global.fetch
+    global.fetch = vi.fn((url, opts) => {
+      if (url === 'api/shutdown-setup/linux') return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['#!/bin/sh'])) })
+      if (url === 'api/items/nas/shutdown-test') {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, output: 'desktop: dialog shown (u, wayland); terminals: announced' }) })
+      }
+      return base(url, opts)
+    })
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    const onSave = vi.fn().mockResolvedValue()
+    await openSwitch({ ...nas, powerSwitchConfig: { ...nas.powerSwitchConfig, shutdownWarning: 2 } }, { onSave })
+
+    const select = screen.getByRole('combobox', { name: 'Lead time' })
+    expect(select).toHaveValue('2')
+    expect(within(select).getAllByRole('option').map(o => o.textContent)).toEqual(['1 min', '2 min', '3 min', '4 min', '5 min'])
+    expect(screen.getByText(/a dialog on the GNOME desktop/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download install.sh (Linux)' }))
+    expect(global.fetch).toHaveBeenCalledWith('api/shutdown-setup/linux', expect.objectContaining({ headers: { Authorization: 'Basic t' } }))
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
+
+    await userEvent.click(screen.getByRole('button', { name: 'Test announcement' }))
+    expect(await screen.findByText(/Test sent: desktop: dialog shown/)).toBeInTheDocument()
+
+    await userEvent.selectOptions(select, '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSave.mock.calls[0][0].power_switch).toMatchObject({ shutdown_warning: 5 })
+  })
+
+  it('has no lead time for windows servers and no test before the SSH settings are saved', async () => {
+    mockFetch()
+    const onSave = vi.fn().mockResolvedValue()
+    await openSwitch({ ...nas, managementInfo: { ...nasMgmt, os: 'windows' } }, { onSave })
+    expect(screen.getByText(/shut down without an announcement/)).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Lead time' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(onSave.mock.calls[0][0].power_switch).not.toHaveProperty('shutdown_warning')
+  })
+
+  it('offers the macOS install.sh', async () => {
+    mockFetch()
+    await openSwitch({ ...nas, managementInfo: { ...nasMgmt, os: 'macos' } })
+    expect(screen.getByRole('button', { name: 'Download install.sh (macOS)' })).toBeInTheDocument()
+    expect(screen.getByText(/sshd-keygen-wrapper wants to control System Events/)).toBeInTheDocument()
+  })
+})

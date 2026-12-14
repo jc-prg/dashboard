@@ -12,6 +12,9 @@ const { loadConfig } = require('./config')
 const { isSafeUrl, tcpPing, getStatus } = require('./healthcheck')
 const { runSshCommand } = require('./ssh')
 const { isLocalHost } = require('./localExec')
+const {
+  supportsAnnouncement, warningMinutes, runAnnouncement, describeStatus, cancelledBy, EXIT_CANCELLED,
+} = require('./shutdownAnnounce')
 
 const SWITCH_TIMEOUT_MS = parseInt(process.env.ZIGBEE_TIMEOUT_MS || '10000', 10)
 const SHUTDOWN_TIMEOUT_MS = parseInt(process.env.ZIGBEE_SHUTDOWN_TIMEOUT_MS || '180000', 10)
@@ -332,13 +335,26 @@ async function switchPower(gatewayItem, device, on, allItems, opts = {}) {
   const isOnline = async () => (await tcpPing(mgmt.host, port, 5000)).status === 'online'
 
   let shutDown = false
+  let note = ''
   if (await isOnline()) {
     let sshError = null
+    // Linux/macOS: announce the shutdown to logged-in users first (terminals + desktop dialog), who can cancel it
+    const announce = supportsAnnouncement(mgmt.os)
+    const warningS = opts.warningS ?? warningMinutes(server) * 60
     try {
-      const r = await runSshCommand({
-        host: mgmt.host, port, user: mgmt.user, keyPath: mgmt.ssh_key,
-        command: shutdownCommand(mgmt.os), timeoutMs: 8000, commandTimeoutMs: 30000,
-      })
+      const r = announce
+        ? await runAnnouncement({ ...mgmt, port }, warningS)
+        : await runSshCommand({
+          host: mgmt.host, port, user: mgmt.user, keyPath: mgmt.ssh_key,
+          command: shutdownCommand(mgmt.os), timeoutMs: 8000, commandTimeoutMs: 30000,
+        })
+      if (announce) {
+        const summary = describeStatus(r.status)
+        if (r.code === EXIT_CANCELLED) {
+          throw httpError(`Shutdown of "${server.name}" was cancelled (${cancelledBy(r.status)}) – power left on`, 409)
+        }
+        note = summary ? ` (announced: ${summary})` : ''
+      }
       // code is null when the connection drops because the server goes down
       if (r.code != null && r.code !== 0) {
         throw httpError(`Shutdown of "${server.name}" failed: ${r.stderr || r.stdout || `exit code ${r.code}`} – power left on`, 502)
@@ -362,7 +378,7 @@ async function switchPower(gatewayItem, device, on, allItems, opts = {}) {
   }
 
   await setSwitch(gatewayItem, device, 'OFF', allItems)
-  return { success: true, output: shutDown ? `${server.name} shut down, ${label} switched off` : `${label} switched off` }
+  return { success: true, output: shutDown ? `${server.name} shut down${note}, ${label} switched off` : `${label} switched off` }
 }
 
 module.exports = {
