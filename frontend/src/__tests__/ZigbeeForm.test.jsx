@@ -121,7 +121,7 @@ describe('zigbee gateway sheets', () => {
   it('lists the connected devices read-only with a hint', async () => {
     mockFetch()
     render(<ItemFormModal item={gateway} token="t" servers={servers} gateways={gateways} onSave={vi.fn()} onClose={vi.fn()} />)
-    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Main', 'Switches', 'Remote Mgmt.', 'Security'])
+    expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['Main', 'Remote Mgmt.', 'Switches', 'Security'])
     await userEvent.click(screen.getByRole('tab', { name: 'Switches' }))
     const list = screen.getByRole('list')
     expect(within(list).getByText('NAS')).toBeInTheDocument()

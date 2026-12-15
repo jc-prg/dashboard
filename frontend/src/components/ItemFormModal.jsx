@@ -298,8 +298,8 @@ function validateStorageWarnings(form) {
 }
 
 const TABS = [
-  ['main', 'Main'], ['switches', 'Switches'], ['switch', 'Switch'], ['mgmt', 'Remote Mgmt.'],
-  ['monitoring', 'Monitoring'], ['security', 'Security'],
+  ['main', 'Main'], ['mgmt', 'Remote Mgmt.'], ['monitoring', 'Monitoring'],
+  ['switches', 'Switches'], ['switch', 'Switch'], ['security', 'Security'],
 ]
 
 const SWITCHES_ERROR_KEYS = ['mgmtTokenFile', 'zigbee.token_file']
