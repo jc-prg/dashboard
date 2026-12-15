@@ -50,6 +50,7 @@ vi.mock('../hooks/useConnectionStatus', () => ({ useConnectionStatus: () => true
 const alert = {
   id: 7, rule_id: 'scan-burst', severity: 'medium', status: 'open', title: 'Scan', summary: 'Scan',
   first_ts: '2026-12-09T12:00:00Z', last_ts: '2026-12-09T12:04:00Z', count: 3,
+  origin: 'ssh-audit', group_key: 'nas', report: '# Report\n\n| a |\n|---|\n| 1 |', report_ts: '2026-12-09T12:04:00Z',
 }
 const event = { id: 1, ts: '2026-12-09T12:00:00Z', event: 'http.scan', severity: 'low', app: 'web', src_ip: '203.0.113.7', data: {} }
 const security = {
@@ -102,6 +103,9 @@ function mockFetch() {
     }
     if (url === 'api/items/nas/switch-hook') {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ hook: { key: 'k'.repeat(32), createdAt: '2026-12-12T12:00:00Z' } }) })
+    }
+    if (url === 'api/alert-hooks') {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ hooks: [{ name: 'ssh-audit', createdAt: '2026-12-12T12:00:00Z', lastUsedAt: null }] }) })
     }
     if (url === 'api/items/nas/details') {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ storageList: [{ mount: '/data', value: '10%|1G|10G' }] }) })
@@ -185,6 +189,6 @@ describe('element ids', () => {
     await screen.findByText('Check.')
     await userEvent.click(screen.getAllByRole('button', { name: '203.0.113.7' })[0])
     await screen.findByText('Latest events')
-    expect(expectUniqueIds()).toEqual(expect.arrayContaining(['security-alert-detail-ack-btn', 'security-ip-modal']))
+    expect(expectUniqueIds()).toEqual(expect.arrayContaining(['security-alert-detail-ack-btn', 'security-alert-detail-report', 'security-alert-detail-report-download-btn', 'security-ip-modal']))
   })
 })

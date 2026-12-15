@@ -54,6 +54,12 @@ const MIGRATIONS = [
   CREATE INDEX al_mail ON alerts(mail_state);
   CREATE INDEX al_mail_sent ON alerts(mail_sent_at) WHERE mail_sent_at IS NOT NULL;
   `,
+  // 3: alerts from the webhook (security-check skills): Markdown report + name of the API key
+  `
+  ALTER TABLE alerts ADD COLUMN report TEXT;
+  ALTER TABLE alerts ADD COLUMN report_ts TEXT;
+  ALTER TABLE alerts ADD COLUMN origin TEXT;
+  `,
 ]
 
 function migrate(db) {

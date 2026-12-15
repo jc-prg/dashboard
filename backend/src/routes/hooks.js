@@ -1,8 +1,9 @@
 'use strict'
 
-// Power switch webhooks (see switchHooks.js). Mounted before the Basic auth and 2FA middleware:
-// the item's API key is the only credential. Unknown items, items without a key and wrong keys all
-// answer the same 401, so the endpoint does not reveal which items exist.
+// Webhooks, mounted before the Basic auth and 2FA middleware - the API key is the only credential.
+// - power switches (see switchHooks.js): unknown items, items without a key and wrong keys all
+//   answer the same 401, so the endpoint does not reveal which items exist
+// - alerts of security-check skills (see alertHooks.js): POST /alerts, forwarded to seclog
 
 const { Router } = require('express')
 const { loadConfig } = require('../config')
@@ -10,6 +11,8 @@ const { append } = require('../auditLog')
 const zigbee = require('../zigbee')
 const { checkKey, keyFromRequest } = require('../switchHooks')
 const { secEvent, secEventOnce } = require('../seclog')
+const alertHooks = require('../alertHooks')
+const { seclogFetch, seclogConfigured } = require('./security')
 
 const WAIT_MS = parseInt(process.env.HOOK_WAIT_MS || '15000', 10)
 const FAIL_LOG_WINDOW_MS = 10 * 60 * 1000
@@ -20,8 +23,44 @@ function sanitizeError(msg) {
 
 const running = new Set() // item ids with a switch in progress
 
-function createHooksRouter({ waitMs = WAIT_MS } = {}) {
+const ALERT_RATE = { max: 30, windowMs: 60 * 1000 } // calls per key
+
+function createHooksRouter({ waitMs = WAIT_MS, alertRate = ALERT_RATE } = {}) {
   const router = Router()
+  const alertCalls = new Map() // key name -> timestamps of the calls in the window
+
+  function rateLimited(name, now = Date.now()) {
+    const recent = (alertCalls.get(name) || []).filter(t => now - t < alertRate.windowMs)
+    if (recent.length >= alertRate.max) { alertCalls.set(name, recent); return true }
+    recent.push(now)
+    alertCalls.set(name, recent)
+    return false
+  }
+
+  // Alert of a security-check skill: { check, target?, status?, severity, title, report? }.
+  // seclog validates the alert and answers 201/200 (alert created/updated) or 200 {resolved}.
+  router.post('/alerts', async (req, res) => {
+    const name = alertHooks.findHook(keyFromRequest(req))
+    if (!name) {
+      secEventOnce(`hook-fail:${req.ip}:alerts`, FAIL_LOG_WINDOW_MS, 'auth.failed', {
+        req, res, severity: 'low', status: 401, msg: 'invalid alert webhook key', data: {},
+      })
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+    if (rateLimited(name)) return res.status(429).json({ error: `Too many alerts (at most ${alertRate.max} per minute and key)` })
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'JSON object expected' })
+    alertHooks.touch(name)
+    if (!seclogConfigured()) return res.status(503).json({ error: 'seclog not configured' })
+    let r
+    try {
+      r = await seclogFetch('POST', '/external-alerts', { body: req.body, headers: { 'X-Hook-Name': name } })
+    } catch {
+      return res.status(503).json({ error: 'seclog not reachable' })
+    }
+    // 401 from seclog = token mismatch between the containers, not the caller's fault
+    if (r.status === 401) return res.status(503).json({ error: 'seclog unavailable' })
+    res.status(r.status).type('application/json').send(await r.text())
+  })
 
   // Item with power switch + valid key, or null after answering 401/500
   function authorize(req, res) {

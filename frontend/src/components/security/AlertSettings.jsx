@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSecurityGet, securityPost, securityPut } from '../../hooks/useSecurity'
 import { SEVERITIES, SeverityBadge, formatTime, ago, Empty } from './format'
+import AlertHookKeys from './AlertHookKeys'
 
 const input = 'text-sm px-2 py-1 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white'
 const FIELDS = ['min_severity', 'immediate_severity', 'digest_enabled', 'digest_time', 'digest_empty', 'quiet_hours', 'cooldown_min', 'max_per_hour']
@@ -123,7 +124,7 @@ export default function AlertSettings({ token, onAlert }) {
           Recipient: <strong>{data.recipients.length ? data.recipients.join(', ') : '–'}</strong>
           <span className="text-xs text-gray-400"> (only changeable in the .env: SEC_ALERT_EMAIL)</span>
         </p>
-        <p className="text-xs text-gray-400">Links in the mails point to {data.dashboard_url} (SEC_DASHBOARD_URL). Mails never contain ips, user names or paths.</p>
+        <p className="text-xs text-gray-400">{data.dashboard_url ? <>Links in the mails point to {data.dashboard_url} (SEC_DASHBOARD_URL).</> : <span className="text-orange-600 dark:text-orange-400">SEC_DASHBOARD_URL is not set in the .env – the mails contain no clickable links.</span>} Mails never contain ips, user names or paths.</p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <select id="security-settings-test-severity-select" aria-label="Test severity" value={testSeverity} onChange={e => setTestSeverity(e.target.value)} className={input}>
             {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
@@ -198,7 +199,7 @@ export default function AlertSettings({ token, onAlert }) {
             return (
               <div key={r.id} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-gray-100 dark:border-gray-700/60">
                 <span className="w-44 font-mono text-xs text-gray-800 dark:text-gray-200">{r.id}</span>
-                <span className="w-20">{r.severity ? <SeverityBadge severity={r.severity} /> : <span className="text-xs text-gray-400">event</span>}</span>
+                <span className="w-20">{r.severity ? <SeverityBadge severity={r.severity} /> : <span className="text-xs text-gray-400">{r.type === 'webhook' ? 'webhook' : 'event'}</span>}</span>
                 <span className="flex-1 min-w-[10rem] text-xs text-gray-500 truncate">{r.summary}{!r.active && ' (inactive until P4)'}</span>
                 <select aria-label={`Mail mode ${r.id}`} value={o.mode || 'default'} onChange={e => setRule(r.id, 'mode', e.target.value)} className={`${input} text-xs`}>
                   <option value="default">by severity</option>
@@ -215,6 +216,8 @@ export default function AlertSettings({ token, onAlert }) {
           })}
         </div>
       </section>
+
+      <AlertHookKeys token={token} />
 
       <div id="security-settings-footer" className="flex items-center gap-3 sticky bottom-0 bg-white dark:bg-gray-800 py-2">
         <button id="security-settings-save-btn" onClick={save} disabled={busy || !dirty} className="text-sm px-4 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Save</button>

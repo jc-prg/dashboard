@@ -26,7 +26,7 @@ function setup(ruleDoc, { now = T0 } = {}) {
 
 const at = s => new Date(T0 + s * 1000).toISOString()
 const appFailed = (s, o = {}) => ({ v: 1, ts: at(s), source: 'app', host: 'srv41', app: 'todo', event: 'auth.failed', severity: 'low', src_ip: '203.0.113.7', user: 'admin', tags: [], data: {}, ...o })
-const proxyLine = (s, o = {}) => JSON.stringify({ v: 1, ts: at(s), src_ip: '203.0.113.7', vhost: 'todo.jean-claude.de', method: 'POST', uri: '/api/login', status: 401, request_id: `r${s}`, ua: 'x', ...o })
+const proxyLine = (s, o = {}) => JSON.stringify({ v: 1, ts: at(s), src_ip: '203.0.113.7', vhost: 'todo.example.com', method: 'POST', uri: '/api/login', status: 401, request_id: `r${s}`, ua: 'x', ...o })
 
 const BRUTEFORCE = {
   detect: [{ id: 'auth-bruteforce-ip', type: 'threshold', match: { event: ['auth.failed', 'http.unauthorized'] }, exclude_duplicates: true,

@@ -163,9 +163,9 @@ table inet seclog {
   Events, deren `src_ip` der aktuellen WAN-IP entspricht (per DynDNS-Auflösung ermittelt), als `lan`.
 - **Nur SYN:** `ct state new` trifft auch verspätete Pakete eigener *ausgehender* Verbindungen
   (ACK/FIN/RST), wenn conntrack die Verbindung schon vergessen hat (`nf_conntrack_tcp_loose=1`), z. B.
-  ein später FIN von `imap.strato.de` (SPT=993) an einen ephemeren Port (DPT 32768–60999). Die
+  ein später FIN von `imap.example.net` (SPT=993) an einen ephemeren Port (DPT 32768–60999). Die
   FRITZ!Box lässt sie über ihr NAT-Mapping durch – ohne Portfreigabe. Das ist kein Zugriff von außen
-  (Anlass: Alarm vom 10.12.2026 von 81.169.145.103 = imap.strato.de auf Port 60220), daher loggt die TCP-Regel nur `SYN` ohne `ACK`.
+  (Anlass: Alarm vom 10.12.2026 von 192.0.2.10 = imap.example.net auf Port 60220), daher loggt die TCP-Regel nur `SYN` ohne `ACK`.
 - IPv6: Wenn die FRITZ!Box IPv6-Freigaben für .41 hat, die Regel analog mit `ip6 saddr` ergänzen.
 
 Der Normalizer `journal` macht aus Kernel-Meldungen mit Präfix `FW-WATCH` ein Event `fw.unexpected_port`
@@ -248,7 +248,7 @@ Nextcloud deckt die Jail `nextcloud` über das Nextcloud-Log ab.
 # failed logins only: POST on known login endpoints with 401/403
 # add a path here when a new app with its own login is published
 failregex = ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>","vhost":"[^"]*","method":"POST","uri":"/(api/login|login|api/auth/2fa/verify)(\?[^"]*)?","status":(401|403),
-            ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>","vhost":"ctrl\.jean-claude\.de","method":"GET","uri":"/api/auth/check","status":401,
+            ^\{"v":1,(?:"ts":"[^"]*)?","src_ip":"<HOST>","vhost":"dashboard\.example\.com","method":"GET","uri":"/api/auth/check","status":401,
 # %%z: the offset must be parsed, otherwise every hit looks 1 h old and nobody is banned
 datepattern = "ts":"%%Y-%%m-%%dT%%H:%%M:%%S%%z
 ```
@@ -321,7 +321,7 @@ maxretry = 3
 ```bash
 #!/bin/sh
 # /etc/fail2ban/is-own-wan-ip.sh - exit 0 (= ignore) if $1 is our current public ip
-wan=$(getent ahostsv4 nextcloud.jean-claude.de | awk 'NR==1{print $1}')
+wan=$(getent ahostsv4 nextcloud.example.com | awk 'NR==1{print $1}')
 [ -n "$wan" ] && [ "$1" = "$wan" ]
 ```
 
@@ -340,9 +340,9 @@ wan=$(getent ahostsv4 nextcloud.jean-claude.de | awk 'NR==1{print $1}')
 
 ---
 
-## 5. Heim-Nextcloud (`nextcloud.jean-claude.de`, auf .41)
+## 5. Heim-Nextcloud (`nextcloud.example.com`, auf .41)
 
-> **Zu prüfen:** In `config_prod` des Proxys zeigt `nextcloud.jean-claude.de` noch auf
+> **Zu prüfen:** In `config_prod` des Proxys zeigt `nextcloud.example.com` noch auf
 > `192.168.1.54:9080`. Wenn die Instanz auf .41 läuft, den Upstream in `PROXY_DOMAINS` korrigieren und
 > `./create` ausführen.
 
@@ -410,7 +410,7 @@ Nextcloud schreibt JSON pro Zeile (`reqId, level, time, remoteAddr, user, app, m
 
 ---
 
-## 6. Strato-Nextcloud (`ckloth.de/next`, extern)
+## 6. Strato-Nextcloud (`cloud.example.org/next`, extern)
 
 > **Status: Log-Anbindung derzeit nicht umgesetzt.** Umgesetzt wird nur die Härtung in 6.1. Die
 > Strato-Instanz erscheint nicht in `seclog`, nicht in der Security-Ansicht und nicht in den Mails.
@@ -434,7 +434,7 @@ und die Benachrichtigung von `suspicious_login`.
 **Begründung:** Für einen Pull müsste auf .41 ein Zugang gespeichert werden, der bei Strato-Shared-Hosting
 in der Regel **Schreibrechte auf den ganzen Webspace** hat (SFTP-Nutzer ohne Nur-Lese-Option) oder
 Admin-Rechte in Nextcloud (`logreader` per App-Passwort). Wer .41 übernimmt, hätte damit auch
-`ckloth.de`. Dieses Risiko ist größer als der Nutzen der zusätzlichen Logs.
+`cloud.example.org`. Dieses Risiko ist größer als der Nutzen der zusätzlichen Logs.
 
 Mögliche Wege für später, falls sich die Lage ändert (z. B. Strato bietet Nur-Lese-Zugänge oder die
 Instanz zieht auf .41 um):

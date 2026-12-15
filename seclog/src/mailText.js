@@ -40,6 +40,11 @@ function period(a, tz) {
 
 const SEV = s => String(s || '').toUpperCase()
 
+// link into the dashboard; without SEC_DASHBOARD_URL only the hash path with a hint
+function link(baseUrl, hash) {
+  return baseUrl ? `${baseUrl}/${hash}` : `${hash} (Basis-URL fehlt: SEC_DASHBOARD_URL in der .env setzen)`
+}
+
 function finish({ subject, lines }) {
   return { subject: scrub(oneLine(subject, 140)), text: scrub(`${lines.join('\n')}\n`) }
 }
@@ -56,7 +61,7 @@ function immediateMail(alert, { baseUrl, tz, test = false }) {
       `Zeitraum:    ${period(a, tz)}`,
       '',
       'Details im Dashboard:',
-      `${baseUrl}/#security/alert/${a.id}`,
+      link(baseUrl, `#security/alert/${a.id}`),
     ],
   })
 }
@@ -70,7 +75,7 @@ function stormMail({ count, since, until, maxSeverity }, { baseUrl, tz }) {
       `Einzelmails sind bis ${fmt(until, tz, { date: false })} pausiert.`,
       '',
       'Übersicht im Dashboard:',
-      `${baseUrl}/#security/alerts`,
+      link(baseUrl, '#security/alerts'),
     ],
   })
 }
@@ -101,7 +106,7 @@ function digestMail({ now, openAlerts, moreOpen = 0, newAlerts, counts, bans, so
   lines.push(`  Quellen: ${sourceProblems ? `${sourceProblems} Quelle${sourceProblems === 1 ? '' : 'n'} ohne Daten oder mit Fehlern` : 'alle aktiv'}`)
   if (mailFailures) lines.push(`  Mailversand: ${mailFailures} Alert-Mail${mailFailures === 1 ? '' : 's'} fehlgeschlagen`)
   if (settingsChanged) lines.push('', 'Hinweis: Die Alarm-Einstellungen wurden geändert (Details in den Events, App seclog).')
-  lines.push('', 'Details im Dashboard:', `${baseUrl}/#security`)
+  lines.push('', 'Details im Dashboard:', link(baseUrl, '#security'))
   return finish({
     subject: `[SEC] Tagesbericht ${today} – ${n ? `${n} offene${n === 1 ? 'r' : ''} Alert${n === 1 ? '' : 's'}` : 'alles ruhig'}`,
     lines,

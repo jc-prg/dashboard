@@ -25,6 +25,8 @@ const ROUTES = [
   ['POST', /\/api\/items\/([\w-]+)\/shutdown-test$/, 'shutdown announcement tested', 'low', m => ({ item: m[1] })],
   ['POST', /\/api\/items\/([\w-]+)\/switch-hook$/, 'switch webhook key created', 'medium', m => ({ item: m[1] })],
   ['DELETE', /\/api\/items\/([\w-]+)\/switch-hook$/, 'switch webhook key removed', 'low', m => ({ item: m[1] })],
+  ['POST', /\/api\/alert-hooks$/, 'alert webhook key created', 'medium', () => ({})],
+  ['DELETE', /\/api\/alert-hooks\/([a-z0-9-]+)$/, 'alert webhook key removed', 'low', m => ({ hook: m[1] })],
   ['PUT', /\/api\/settings$/, 'ui settings changed', 'info', () => ({})],
 ]
 

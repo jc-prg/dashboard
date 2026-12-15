@@ -44,7 +44,7 @@ Dashboard-Zugang die Warnungen unbemerkt auf eine eigene Adresse umleiten.
 | Variable / Einstellung | Default | In der UI änderbar | Bedeutung |
 |------------------------|---------|:------------------:|-----------|
 | `SEC_ALERT_EMAIL` | `TWO_FA_EMAIL` | nein (nur Anzeige) | Empfänger, mehrere Adressen durch Komma getrennt |
-| `SEC_DASHBOARD_URL` | `https://ctrl.jean-claude.de` | nein | Basis-URL für die Links in den Mails |
+| `SEC_DASHBOARD_URL` | – (nötig für Links) | nein | Basis-URL für die Links in den Mails |
 | `SEC_ALERT_MIN_SEVERITY` | `medium` | ja | Darunter keine Mail, nur Dashboard |
 | `SEC_ALERT_IMMEDIATE_SEVERITY` | `high` | ja | Ab hier Sofort-Mail, darunter Digest |
 | `SEC_DIGEST_TIME` | `07:30` | ja | Uhrzeit des Tages-Digests. Leer = kein Digest |
@@ -94,7 +94,7 @@ Regel:       new-login-origin
 Zeitraum:    09.12.2026 14:03 (1 Treffer)
 
 Details im Dashboard:
-https://ctrl.jean-claude.de/#security/alert/123
+https://dashboard.example.com/ctrl/#security/alert/123
 ```
 
 - Der Link zeigt auf den Detailbericht des Alerts. Er enthält **keine** Tokens, der Login läuft wie
@@ -110,7 +110,7 @@ Seit 14:10 sind 14 weitere Alerts entstanden (höchste Stufe: HIGH).
 Einzelmails sind bis 15:10 pausiert.
 
 Übersicht im Dashboard:
-https://ctrl.jean-claude.de/#security/alerts
+https://dashboard.example.com/ctrl/#security/alerts
 ```
 
 ### Digest
@@ -128,7 +128,7 @@ Letzte 24 h
   Quellen: alle aktiv   (oder: 1 Quelle ohne Daten)
 
 Details im Dashboard:
-https://ctrl.jean-claude.de/#security
+https://dashboard.example.com/ctrl/#security
 ```
 
 Der Digest enthält nur Zählwerte und die `summary`-Zeilen. Top-IPs, Jail-Namen und Quellen-Namen mit

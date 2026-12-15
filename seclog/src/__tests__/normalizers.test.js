@@ -7,7 +7,7 @@ const rules = compileRules({ version: 1, lists: { scanner_paths: '^/(\\.env|\\.g
 const ctx = { host: 'srv41', rules }
 
 const nginx = o => JSON.stringify({
-  v: 1, ts: '2026-12-09T14:03:11+01:00', src_ip: '203.0.113.7', vhost: 'todo.jean-claude.de', method: 'GET',
+  v: 1, ts: '2026-12-09T14:03:11+01:00', src_ip: '203.0.113.7', vhost: 'todo.example.com', method: 'GET',
   uri: '/', status: 200, bytes: 1, rt: 0.001, ua: 'Mozilla', referer: '', upstream: '', upstream_status: '200',
   urt: '0.001', limit_req: 'PASSED', tls: 'TLSv1.3', request_id: 'r1', ...o,
 })
@@ -21,7 +21,7 @@ describe('nginx-json', () => {
   it('counts every request but creates no event for normal traffic', () => {
     const r = n(nginx(), ctx)
     expect(r.event).toBeUndefined()
-    expect(r.stats).toMatchObject({ vhost: 'todo.jean-claude.de', status: 200, ts: '2026-12-09T13:03:11.000Z' })
+    expect(r.stats).toMatchObject({ vhost: 'todo.example.com', status: 200, ts: '2026-12-09T13:03:11.000Z' })
   })
 
   it('the proxy heartbeat (204) is liveness only; the same uri with 444 (from the internet) is a scan', () => {
@@ -98,7 +98,7 @@ describe('journal', () => {
     expect(syn.data).toEqual({ dport: 21, sport: 40000, proto: 'tcp', in: 'eth0', dst: '192.168.1.41', flags: ['SYN'], syn: true })
     expect(syn.msg).toBe('new tcp connection to port 21 from port 40000')
 
-    // late FIN of an outgoing IMAPS connection to imap.strato.de (the alert that led to this)
+    // late FIN of an outgoing IMAPS connection to imap.example.net (the alert that led to this)
     const late = n(journal('kernel', 'FW-WATCH IN=eth0 OUT= MAC=aa SRC=81.169.145.103 DST=192.168.1.41 LEN=52 TOS=0x00 PREC=0x00 TTL=56 ID=0 DF PROTO=TCP SPT=993 DPT=60220 WINDOW=501 RES=0x00 ACK FIN URGP=0'), ctx).event
     expect(late.data).toMatchObject({ dport: 60220, sport: 993, flags: ['ACK', 'FIN'], syn: false })
     expect(late.msg).toBe('tcp packet (ACK FIN) to port 60220 from port 993 – no connection attempt, likely a late reply to an outgoing connection')

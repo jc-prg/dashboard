@@ -19,7 +19,7 @@ function fromEnv(env = process.env) {
   const digestTime = env.SEC_DIGEST_TIME === undefined ? '07:30' : String(env.SEC_DIGEST_TIME).trim()
   return {
     recipients: String(env.SEC_ALERT_EMAIL || env.TWO_FA_EMAIL || '').split(',').map(s => s.trim()).filter(Boolean),
-    dashboard_url: String(env.SEC_DASHBOARD_URL || 'https://ctrl.jean-claude.de').replace(/\/+$/, ''),
+    dashboard_url: String(env.SEC_DASHBOARD_URL || '').replace(/\/+$/, ''),
     smtp_configured: !!env.SMTP_HOST,
     defaults: {
       min_severity: SEVERITIES.includes(env.SEC_ALERT_MIN_SEVERITY) ? env.SEC_ALERT_MIN_SEVERITY : 'medium',

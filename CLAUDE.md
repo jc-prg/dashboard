@@ -96,6 +96,17 @@ Remote Nextcloud on webhosting (no root/SSH): `logpull/` container pulls new lin
 `config/seclog-remote/<app>/*.log` (+ `heartbeat.log`, recognized by the nextcloud normalizer as liveness);
 seclog tails `/logs/remote/*/*.log` (app from the directory, `host` per input). logpull has its own network,
 offsets in `config/logpull-state/`, idle without `LOGPULL_URL`. Setup: `logpull/README.md`.
+**Alert webhook** (concept `09-webhook-alerts.md`): security-check skills report findings with a Markdown report
+via `POST /api/hooks/alerts` (key `X-API-Key`/Bearer). Keys: `backend/src/alertHooks.js`, one named key per skill,
+only the sha256 hash in `config/state/alert-hooks.json` (mode 600, shown once), managed in Security → Settings
+(`AlertHookKeys.jsx`, `GET|POST /api/alert-hooks`, `DELETE /api/alert-hooks/:name`). `routes/hooks.js` checks the key,
+30 calls/min per key, and forwards to seclog `POST /external-alerts` (`seclogFetch` from `routes/security.js`,
+`X-Hook-Name` = key name; 300 kb body limit only there). `seclog/src/externalAlerts.js`: event `check.alert`/`check.ok`
+(`source: hook`, `app` = key name), `raiseAlert` with rule `ext.<check>` + group `target` (repeat: count +1, report
+replaced, severity only rises; `status: ok` resolves), `alerts.report/report_ts/origin` (migration 3); the mail summary
+is only `Check <check>: <target>`. `GET /alerts` omits the report (`has_report`), the detail has it; `ext.*` rules
+appear in the per-rule mail settings. Frontend renders it with `MarkdownReport.jsx` (react-markdown + remark-gfm, no
+raw HTML, no images, safe links only).
 Rules in `config/seclog/security-rules.yml` (hot reload; `summary` may only use `{{app}}`, `{{apps}}`,
 `{{vhost}}`, `{{count}}` — it becomes the mail text in P3). Internal API `api.js` with bearer token, no published port.
 Rights separation: seclog mounts only log directories read-only plus `config/seclog` (ro) and
@@ -133,7 +144,7 @@ types `-btn`, `-input`, `-select`, `-checkbox`, `-modal`, `-sheet`, `-list`, …
 
 ### API
 
-All endpoints require Basic auth, except `/api/hooks/*` (item API key). Prefix: `/api`
+All endpoints require Basic auth, except `/api/hooks/*` (item API key / alert webhook key). Prefix: `/api`
 
 - `GET /api/items` — list all items with status
 - `POST /api/items` — create item
@@ -149,6 +160,8 @@ All endpoints require Basic auth, except `/api/hooks/*` (item API key). Prefix: 
 - `GET /api/shutdown-setup/linux|macos` — `install.sh` that prepares a server for the announced shutdown; `…/linux|macos/uninstall` — `uninstall.sh` that undoes it
 - `GET /api/items/:id/zigbee/devices` — switch-capable devices of a gateway (edit form suggestions)
 - `POST /api/items/:id/zigbee/devices/:device/on|off` — test toggle in the Switch sheet (any switch the gateway knows, no shutdown sequence; refuses OFF while a linked server is online)
+- `POST /api/hooks/alerts` — **no Basic auth**: alert of a security-check skill (key of `/api/alert-hooks` in `X-API-Key` / `Authorization: Bearer`), body `{check, target?, status?: alert|ok, severity, title, report?}`
+- `GET|POST /api/alert-hooks`, `DELETE /api/alert-hooks/:name` — named API keys of the alert webhook (key shown once on POST)
 - `GET /api/auth/check` — validate credentials
 - `/api/security/*` — allowlist forwarded to seclog (stats, timeline, events, alerts, ack/resolve — single or bulk `POST /alerts/ack|resolve {ids, note}`, ip, sources, f2b, settings GET/PUT, test-alert)
 - `GET /api/settings`, `PUT /api/settings` — UI settings (e.g. `iconMode`), stored in `config/state/settings.json`

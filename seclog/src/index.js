@@ -70,7 +70,7 @@ const maintenance = new Maintenance({
 
 const settings = new AlertSettings(db, env)
 const notifier = new Notifier({ db, settings, collector, inputs, rulesStore, send: mail => sendMail(mail, env) })
-if (settings.mailEnabled) console.log(`[seclog] mail alerting to ${settings.env.recipients.length} recipient(s), links to ${settings.env.dashboard_url}`)
+if (settings.mailEnabled) console.log(`[seclog] mail alerting to ${settings.env.recipients.length} recipient(s), links to ${settings.env.dashboard_url || '(SEC_DASHBOARD_URL not set)'}`)
 else console.log('[seclog] mail alerting off (SMTP_HOST and SEC_ALERT_EMAIL / TWO_FA_EMAIL needed)')
 
 enricher.start(undefined, { initial: false })

@@ -93,7 +93,7 @@ Gedacht für Apps, die keine Datei schreiben können, z. B. auf einem anderen Ho
 | Feld | Herkunft |
 |------|----------|
 | `ip_scope` | `lan` (192.168.1.0/24, Docker-Netze, aktuelle WAN-IP wegen Hairpin), `loopback` oder `wan` |
-| `wan_ip` | Alle 5 min per DNS `nextcloud.jean-claude.de` ermittelt (DynDNS) |
+| `wan_ip` | Alle 5 min per DNS `nextcloud.example.com` ermittelt (DynDNS) |
 | `geo.country` | optional: DB-IP Lite / GeoLite2 `.mmdb`, monatlich aktualisiert. Ohne Datei wird das Feld nicht gesetzt |
 | `data.dup_of` | Proxy-Events (`http.unauthorized`, `http.forbidden`), zu deren `request_id` es ein App-Event gibt, werden als Duplikat markiert und von Detektionsregeln **nicht** mitgezählt. Der Abgleich wartet bis zu 10 s auf das App-Event |
 
@@ -373,7 +373,7 @@ Alle Aufrufe erfordern `Authorization: Bearer ${SECLOG_API_TOKEN}`. Das Token ke
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - SMTP_FROM=${SMTP_FROM:-}
-      - SEC_DASHBOARD_URL=${SEC_DASHBOARD_URL:-https://ctrl.jean-claude.de}   # base url for mail links
+      - SEC_DASHBOARD_URL=${SEC_DASHBOARD_URL:-https://dashboard.example.com/ctrl/}   # base url for mail links
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/health"]
       interval: 60s

@@ -37,23 +37,32 @@ function unavailable(req, res, reason) {
   return res.status(503).json({ error: 'seclog unavailable', reason })
 }
 
+// One request to seclog's internal API -> fetch Response; throws when seclog is not reachable.
+// Callers check `seclogConfigured()` first.
+async function seclogFetch(method, path, { body, headers = {} } = {}) {
+  const hasBody = method === 'POST' || method === 'PUT'
+  return fetch(SECLOG_URL + path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      Accept: 'application/json',
+      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: hasBody ? JSON.stringify(body ?? {}) : undefined,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
+}
+
+const seclogConfigured = () => !!TOKEN
+
 for (const [method, path] of ROUTES) {
   router[method](path, async (req, res) => {
     if (!TOKEN) return unavailable(req, res, 'SECLOG_API_TOKEN not configured')
-    const url = SECLOG_URL + req.originalUrl.replace(/^\/api\/security/, '')
-    const hasBody = req.method === 'POST' || req.method === 'PUT'
     let r
     try {
-      r = await fetch(url, {
-        method: req.method,
-        headers: {
-          Authorization: `Bearer ${TOKEN}`,
-          Accept: 'application/json',
-          ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-          'X-Acting-User': String(req.auth?.user || 'dashboard'),
-        },
-        body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+      r = await seclogFetch(req.method, req.originalUrl.replace(/^\/api\/security/, ''), {
+        body: req.body, headers: { 'X-Acting-User': String(req.auth?.user || 'dashboard') },
       })
     } catch {
       return unavailable(req, res, 'seclog not reachable')
@@ -67,3 +76,5 @@ for (const [method, path] of ROUTES) {
 }
 
 module.exports = router
+module.exports.seclogFetch = seclogFetch
+module.exports.seclogConfigured = seclogConfigured

@@ -34,7 +34,7 @@
 | Dashboard-Backend | .41, Dashboard-Stack | Leitet `/api/security/*` an `seclog` weiter (hinter Basic-Auth und 2FA) |
 | Dashboard-Frontend | .41, Dashboard-Stack | Security-Ansicht und Alert-Badge im Header |
 | SMTP (Strato) | extern | Versand der Warn-Mails (nur Zusammenfassung + Link) |
-| Strato-Nextcloud `ckloth.de/next` | extern | **Derzeit nicht angebunden.** Nur Härtung, siehe [03](03-quellen-proxy-host.md) §6 |
+| Strato-Nextcloud `cloud.example.org/next` | extern | **Derzeit nicht angebunden.** Nur Härtung, siehe [03](03-quellen-proxy-host.md) §6 |
 | Zweitablage (NAS/extern) | optional | Tägliche Kopie der Events/Logs, gegen Löschen nach Kompromittierung |
 
 ## Architekturskizze
@@ -48,7 +48,7 @@ flowchart LR
     ATT([Clients / Angreifer])
     SMTP[(SMTP Strato)]
     subgraph STRATO[Strato Shared Hosting]
-      NCX[Nextcloud ckloth.de/next<br/>nicht angebunden]
+      NCX[Nextcloud cloud.example.org/next<br/>nicht angebunden]
     end
   end
 
@@ -82,7 +82,7 @@ flowchart LR
   FB -. andere Ports .-> NFT
   NFT --> JRN
   PX -->|HTTP + X-Forwarded-For<br/>X-Request-ID| TODO & NCH & OTHER
-  PX -->|ctrl.jean-claude.de<br/>→ .41:85| FE
+  PX -->|dashboard.example.com<br/>→ .41:85| FE
   JRN --> SJ
   PX -- access.json --> F2B
   NCH -- nextcloud.log --> F2B

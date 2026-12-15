@@ -2,6 +2,19 @@ import { useState } from 'react'
 import { useSecurityGet, securityPost } from '../../hooks/useSecurity'
 import { SeverityBadge, IpLink, formatTime, CopyButton, Empty } from './format'
 import { EventRow } from './EventTable'
+import MarkdownReport from './MarkdownReport'
+
+// "Download .md" of a webhook report
+function downloadReport(alert) {
+  const url = URL.createObjectURL(new Blob([alert.report], { type: 'text/markdown;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `alert-${alert.id}-${alert.rule_id.replace(/^ext\./, '')}.md`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 // Detailed report of one alert - target of the mail link (#security/alert/<id>). The mail only
 // carries a summary, so this page shows everything needed for a decision.
@@ -74,6 +87,11 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
             {alert.mail_state === 'failed' && alert.mail_error && <span className="text-red-600 dark:text-red-400"> – {alert.mail_error}</span>}
             {alert.mail_state === 'failed' && alert.mail_next_at && ` – next attempt ${formatTime(alert.mail_next_at, { seconds: false })}`}
           </p>
+          {alert.origin && (
+            <p id="security-alert-detail-origin" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Source: webhook <code>{alert.origin}</code> · target <code>{alert.group_key}</code>
+            </p>
+          )}
           {alert.note && <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">Note: {alert.note}</p>}
           <p className="mt-1 text-xs text-gray-400">Mail text: “{alert.summary}”</p>
         </div>
@@ -92,6 +110,26 @@ export default function AlertDetail({ token, id, onBack, onIp, onEvents }) {
       </div>
 
       <div id="security-alert-detail-body" className="p-4 space-y-4 sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain">
+        {alert.report && (
+          <section id="security-alert-detail-report">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                Report <span className="font-normal text-xs text-gray-400">({formatTime(alert.report_ts, { seconds: false })})</span>
+              </h4>
+              <span className="flex gap-2">
+                <CopyButton id="security-alert-detail-report-copy-btn" text={alert.report} label="Copy" />
+                <button id="security-alert-detail-report-download-btn" type="button" onClick={() => downloadReport(alert)}
+                  className="text-xs px-2 py-1 rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                  Download .md
+                </button>
+              </span>
+            </div>
+            <div className="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2">
+              <MarkdownReport text={alert.report} />
+            </div>
+          </section>
+        )}
+
         {ips.length > 0 && (
           <section id="security-alert-detail-ips">
             <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">IP addresses</h4>

@@ -16,7 +16,7 @@ Dieses Konzept beschreibt ein **schlankes, selbst betriebenes Security Logging**
    Strato-Nextcloud wird **derzeit nicht angebunden** (siehe unten).
 2. **Auswerten:** Ein kleiner Collector-Dienst `seclog` im Dashboard-Stack erkennt Muster per Regeln
    (Schwellwerte, Sequenzen, „neu gesehen“, „Quelle verstummt“).
-3. **Anzeigen:** Eine **Security-Ansicht im Dashboard** (`ctrl.jean-claude.de`) zeigt Kennzahlen,
+3. **Anzeigen:** Eine **Security-Ansicht im Dashboard** (`dashboard.example.com`) zeigt Kennzahlen,
    Alerts, Events und Detailinfos pro IP.
 4. **Warnen:** Der Collector schickt **E-Mails nach einstellbarem Schweregrad**. Ab einer Stufe kommt
    die Mail sofort, darunter als täglicher Digest. Dedupe und eine Ruhezeit sind eingebaut. Die Mails
@@ -32,7 +32,7 @@ sind bewusst getrennt.
 |-------|------------|
 | Server | Proxy (nginx), Dashboard, todo und Heim-Nextcloud laufen auf **192.168.1.41** |
 | Perimeter | FRITZ!Box leitet 80/443 an den Proxy auf .41 weiter |
-| Externe Instanz | Nextcloud `ckloth.de/next` bei Strato (Shared Hosting, kein Root). Härtung ja, **Log-Pull derzeit nicht umgesetzt** |
+| Externe Instanz | Nextcloud `cloud.example.org/next` bei Strato (Shared Hosting, kein Root). Härtung ja, **Log-Pull derzeit nicht umgesetzt** |
 | Ansatz | Eigener schlanker Collector (Node, SQLite) statt Loki/Grafana |
 | Mail | Vorhandener SMTP-Transport des Dashboards (`SMTP_*`) |
 
@@ -49,6 +49,7 @@ sind bewusst getrennt.
 | [06-dashboard-integration.md](06-dashboard-integration.md) | Backend-Route, Frontend-Komponenten, UI-Mockup |
 | [07-anleitung-apps-anbinden.md](07-anleitung-apps-anbinden.md) | **Anleitung:** weitere Apps anbinden bzw. anpassen |
 | [08-umsetzung-roadmap.md](08-umsetzung-roadmap.md) | Phasen, Aufgaben, Akzeptanzkriterien, Tests |
+| [09-webhook-alerts.md](09-webhook-alerts.md) | Alerts mit Markdown-Bericht per Webhook (Security-Check-Skills) |
 
 ## Bezug zu den Findings
 

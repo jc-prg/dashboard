@@ -7,6 +7,7 @@ const { setStatus } = require('./alerts')
 const { readF2bStatus, bannedIn } = require('./f2bStatus')
 const { SEVERITIES, SEV_RANK, parseDuration } = require('./util')
 const { sourceStates: sourceStatesOf, isProblem } = require('./sources')
+const { validate: validateExternal, reportExternal } = require('./externalAlerts')
 
 const RANGES = { '1h': 3600e3, '24h': 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 }
 const IP_RE = /^[0-9a-fA-F:.]{2,45}$/
@@ -32,19 +33,28 @@ function parseAlert(row) {
   return row && { ...row, event_ids: JSON.parse(row.event_ids || '[]') }
 }
 
+// list rows: without the (up to 256 KB) Markdown report of webhook alerts
+function listAlert(row) {
+  const { report, ...rest } = parseAlert(row)
+  return { ...rest, has_report: !!report }
+}
+
 // Internal API - only reachable inside dashboard_net, only via the dashboard backend.
 function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings = null, notifier = null, collector = null, now = () => Date.now() }) {
   if (!token) throw new Error('SECLOG_API_TOKEN is not set')
   const app = express()
   app.disable('x-powered-by')
-  app.use(express.json({ limit: '16kb' }))
-
   app.get('/health', (req, res) => res.json({ ok: true }))
 
   app.use((req, res, next) => {
     if (tokenMatches(req.get('authorization'), token)) return next()
     res.status(401).json({ error: 'unauthorized' })
   })
+
+  // webhook alerts carry a Markdown report (<= 256 KB); everything else stays small
+  const smallJson = express.json({ limit: '16kb' })
+  const reportJson = express.json({ limit: '300kb' })
+  app.use((req, res, next) => (req.path === '/external-alerts' ? reportJson : smallJson)(req, res, next))
 
   const since = range => new Date(now() - (RANGES[range] || RANGES['24h'])).toISOString()
   const f2b = () => readF2bStatus(f2bPath, now())
@@ -142,7 +152,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
     const rows = db.prepare(`SELECT * FROM alerts ${status === 'all' ? '' : 'WHERE status = ?'}
       ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, ${sevOrder} DESC, last_ts DESC LIMIT ?`)
       .all(...(status === 'all' ? [] : [status]), limit)
-    const alerts = rows.map(parseAlert)
+    const alerts = rows.map(listAlert)
     if (req.query.sources) for (const a of alerts) a.sources = alertSources(a)
     res.json({ available: true, alerts, mail: mailState() })
   })
@@ -237,7 +247,7 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
     const byEvent = db.prepare('SELECT event, count(*) AS n FROM events WHERE src_ip = ? GROUP BY event ORDER BY n DESC').all(ip)
     const events = db.prepare('SELECT * FROM events WHERE src_ip = ? ORDER BY id DESC LIMIT 100').all(ip).map(rowToEvent)
     const alerts = db.prepare(`SELECT * FROM alerts WHERE group_key = ? OR group_key LIKE ? OR group_key LIKE ? OR title LIKE ?
-      ORDER BY last_ts DESC LIMIT 50`).all(ip, `${ip}|%`, `%|${ip}`, `%${ip}%`).map(parseAlert)
+      ORDER BY last_ts DESC LIMIT 50`).all(ip, `${ip}|%`, `%|${ip}`, `%${ip}%`).map(listAlert)
     const status = f2b()
     res.json({
       available: true, ip, ...summary, by_event: byEvent, events, alerts,
@@ -272,9 +282,13 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
   function alertingRules() {
     const r = rulesStore.rules
     if (!r) return []
+    // checks that reported through the webhook can be muted/raised like rules
+    const external = db.prepare("SELECT DISTINCT rule_id FROM alerts WHERE rule_id LIKE 'ext.%' ORDER BY rule_id").all()
+      .map(x => ({ id: x.rule_id, type: 'webhook', severity: null, active: true, summary: null }))
     return [
       ...r.classify.filter(c => c.alert).map(c => ({ id: c.id, type: 'classify', severity: c.set?.severity || null, active: true, summary: c.summary })),
       ...r.detect.map(d => ({ id: d.id, type: d.type, severity: d.severity || null, active: d.active !== false, summary: d.summary })),
+      ...external,
     ]
   }
 
@@ -311,6 +325,24 @@ function createApi({ token, db, inputs, rulesStore, enricher, f2bPath, settings 
     const r = await notifier.testAlert(severity, by)
     if (r.error && r.code) return res.status(r.code).json({ error: r.error })
     res.json(r)
+  })
+
+  // alerts of security-check skills; the dashboard backend checked the API key, X-Hook-Name is its name
+  app.post('/external-alerts', (req, res) => {
+    if (!collector) return res.status(404).json({ error: 'not found' })
+    const v = validateExternal(req.body, req.get('x-hook-name'))
+    if (v.errors) return res.status(400).json({ error: 'invalid alert', fields: v.errors })
+    const r = reportExternal(db, collector, v.value, now())
+    if ('resolved' in r) return res.json(r)
+    const base = settings?.env?.dashboard_url
+    const hash = `#security/alert/${r.id}`
+    res.status(r.created ? 201 : 200).json({ id: r.id, created: r.created, url: base ? `${base}/${hash}` : hash })
+  })
+
+  app.use((err, req, res, next) => {
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'request too large' })
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid JSON' })
+    next(err)
   })
 
   app.use((req, res) => res.status(404).json({ error: 'not found' }))

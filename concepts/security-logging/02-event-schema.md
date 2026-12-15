@@ -17,7 +17,7 @@ fail2ban). Gespeichert wird **eine Zeile pro Event (JSON Lines, UTF-8)**.
 | `severity` | string | ✔ | `info` · `low` · `medium` · `high` · `critical`. Bei Apps ein **Vorschlag**, Regeln dürfen ihn anheben |
 | `src_ip` | string | (✔) | Echte Client-IP. Bei Web-Events Pflicht |
 | `user` | string | | Benutzername bzw. Login-Versuch. **Nie** das Passwort, auch kein falsches (Einordnung stattdessen: siehe „Zusatzfelder für `auth.failed`“) |
-| `vhost` | string | | Angefragter Host, z. B. `todo.jean-claude.de` |
+| `vhost` | string | | Angefragter Host, z. B. `todo.example.com` |
 | `method` | string | | HTTP-Methode |
 | `path` | string | | Pfad **ohne Query-String** (Tokens!), sensible Segmente geschwärzt (siehe unten) |
 | `status` | int | | HTTP-Status |
@@ -106,14 +106,14 @@ App meldet fehlgeschlagenen Login:
 ```json
 {"v":1,"ts":"2026-12-09T14:03:11.512+01:00","source":"app","host":"srv41","app":"todo",
  "event":"auth.failed","severity":"low","src_ip":"203.0.113.7","user":"admin",
- "vhost":"todo.jean-claude.de","method":"POST","path":"/api/login","status":401,
+ "vhost":"todo.example.com","method":"POST","path":"/api/login","status":401,
  "ua":"python-requests/2.32","request_id":"9f1c2e0d4b7a4e21","msg":"invalid password"}
 ```
 
 Proxy-Zeile, vom Collector normalisiert (Scanner):
 ```json
 {"v":1,"ts":"2026-12-09T03:12:40+01:00","source":"proxy","host":"srv41","app":"proxy",
- "event":"http.scan","severity":"low","src_ip":"198.51.100.23","vhost":"nextcloud.jean-claude.de",
+ "event":"http.scan","severity":"low","src_ip":"198.51.100.23","vhost":"nextcloud.example.com",
  "method":"GET","path":"/.git/config","status":404,"ua":"Mozilla/5.0 zgrab/0.x",
  "data":{"rt":0.001,"upstream_status":"404","limit_req":"PASSED"}}
 ```

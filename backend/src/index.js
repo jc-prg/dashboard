@@ -13,6 +13,7 @@ const authRouter = require('./routes/auth')
 const itemsRouter = require('./routes/items')
 const actionsRouter = require('./routes/actions')
 const securityRouter = require('./routes/security')
+const alertHooksRouter = require('./routes/alertHooks')
 const shutdownSetupRouter = require('./routes/shutdownSetup')
 const { createHooksRouter } = require('./routes/hooks')
 const { getLog } = require('./auditLog')
@@ -91,7 +92,7 @@ app.use(cookieParser())
 app.use(secHttpLogger())       // security log: safety net for 401/403/429 not logged explicitly
 
 app.use(apiLimiter)            // 1. Rate limiting — before auth to cover brute force
-app.use('/api/hooks', createHooksRouter()) // power switch webhooks: own API key per item, no login/2FA
+app.use('/api/hooks', createHooksRouter()) // webhooks (power switches, alerts): own API keys, no login/2FA
 app.use(auth)                  // 2. Basic auth (password) — all routes
 app.use('/api/auth/2fa/send', twoFaSendLimiter) // 3. Extra tight limit for 2FA email
 app.use(twoFactorMiddleware()) // 4. 2FA check — skips /api/auth/2fa/* automatically
@@ -102,6 +103,7 @@ app.use('/api/items', itemsRouter)
 app.use('/api/items', actionsRouter)
 app.use('/api/shutdown-setup', shutdownSetupRouter) // install.sh for the announced shutdown
 app.use('/api/security', securityRouter) // security logging, forwarded to seclog
+app.use('/api/alert-hooks', alertHooksRouter) // API keys of the alert webhook
 
 app.get('/api/audit-log', (req, res) => {
   res.json(getLog())

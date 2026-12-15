@@ -197,7 +197,7 @@ recipient can only be changed in `.env`. Failed mails are retried after 5, 15 an
 | Variable                       | Default          | Purpose                                              |
 |--------------------------------|------------------|------------------------------------------------------|
 | `SEC_ALERT_EMAIL`              | `TWO_FA_EMAIL`   | Recipient(s), comma separated (not changeable in the UI) |
-| `SEC_DASHBOARD_URL`            | `https://ctrl.jean-claude.de` | Base url of the links in the mails      |
+| `SEC_DASHBOARD_URL`            | – (required for links) | Base url of the links in the mails      |
 | `SEC_ALERT_MIN_SEVERITY`       | `medium`         | Below: no mail                                       |
 | `SEC_ALERT_IMMEDIATE_SEVERITY` | `high`           | From here: mail at once, below: digest               |
 | `SEC_DIGEST_ENABLED`           | `true`           | Daily digest on/off (also switchable in the UI)      |

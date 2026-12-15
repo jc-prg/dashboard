@@ -53,7 +53,7 @@ Proxys. Details in [06](06-dashboard-integration.md), „Voraussetzung (P0)“.
 - Ein abgelaufenes 2FA-Cookie im Dashboard (viele 403 beim Polling) führt **nicht** zu einem Treffer
   in `nginx-sec-auth`
 - Ein Zugriff aus dem LAN über den öffentlichen Namen (Hairpin, Quelle = eigene WAN-IP) wird nicht gesperrt
-- Nach der Umstellung: `curl https://todo.jean-claude.de/.env` von einer WAN-IP dreimal hintereinander →
+- Nach der Umstellung: `curl https://todo.example.com/.env` von einer WAN-IP dreimal hintereinander →
   IP steht in `fail2ban-client status nginx-sec-scan`, der vierte Request läuft in einen Timeout
 - Nextcloud-Log zeigt bei `remoteAddr` die Client-IP und nicht `172.x`
 - `docker compose logs proxy` funktioniert weiterhin (stdout unverändert)
@@ -176,7 +176,7 @@ Mail, falsche SMTP-Daten → `mail_state=failed` und „Mail failing“. Offen a
 
 **Akzeptanz**
 - Die Zweitablage enthält die Daten von gestern. Ein Löschen auf .41 betrifft sie nicht
-- Auf `ckloth.de/next` ist 2FA für alle Konten erzwungen, `status.php` liefert von außen 403/404
+- Auf `cloud.example.org/next` ist 2FA für alle Konten erzwungen, `status.php` liefert von außen 403/404
 
 **Derzeit nicht umgesetzt:** Log-Pull der Strato-Nextcloud (SFTP, `logreader` oder Access-Logs). Begründung
 und mögliche spätere Wege in [03](03-quellen-proxy-host.md) §6.2.

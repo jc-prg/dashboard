@@ -384,10 +384,10 @@ unter `/login` gibt es Regeln in `security-rules.yml`:
 ```yaml
 classify:
   - id: myapp-login-fail
-    match: { source: proxy, vhost: myapp.jean-claude.de, method: POST, path_regex: '^/login$', status: [401, 403] }
+    match: { source: proxy, vhost: myapp.example.com, method: POST, path_regex: '^/login$', status: [401, 403] }
     set:   { event: auth.failed, severity: low, app: myapp }
   - id: myapp-admin-from-wan
-    match: { source: proxy, vhost: myapp.jean-claude.de, path_regex: '^/admin', ip_scope: wan }
+    match: { source: proxy, vhost: myapp.example.com, path_regex: '^/admin', ip_scope: wan }
     set:   { event: authz.denied, severity: medium, app: myapp }
 ```
 

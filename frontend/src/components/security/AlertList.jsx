@@ -106,6 +106,7 @@ export default function AlertList({ token, onAlert }) {
             <span className="flex-1 min-w-0">
               <span className="block text-sm text-gray-900 dark:text-white truncate">{a.title}</span>
               <span className="block text-xs text-gray-500 dark:text-gray-400">
+                {a.origin && <span className="mr-1 px-1.5 rounded bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200">webhook {a.origin}</span>}
                 {a.rule_id} · {a.count}× · {formatTime(a.first_ts, { seconds: false })} – {formatTime(a.last_ts, { seconds: false })}
                 {a.status !== 'open' && <> · {a.status}{a.acked_by ? ` by ${a.acked_by}` : ''}</>}
               </span>
