@@ -96,17 +96,16 @@ Collector kann die Datei nicht öffnen.
     delaycompress
     missingok
     notifempty
-    sharedscripts
-    postrotate
-        docker kill -s USR1 proxy >/dev/null 2>&1 || true
-    endscript
+    copytruncate
 }
 ```
 
-`proxy` muss der tatsächliche Containername sein (`container_name` im Compose-File bzw. `docker ps`
-prüfen). Sonst schreibt nginx nach der Rotation weiter in die umbenannte Datei.
+`copytruncate` statt Umbenennen + `USR1`: Die nginx-Worker (User `nginx`) öffnen die Logs nach einem
+`USR1` selbst neu und kommen nicht in `log/` (2750, Gruppe `seclog`). Sie schrieben deshalb nach jeder
+Rotation in `access.json.1` weiter, und `seclog`/fail2ban sahen eine leere `access.json`. Mit
+`copytruncate` behält nginx seine Datei, ein Containername wird nicht gebraucht.
 
-NixOS-Variante: `services.logrotate.settings."/projects/prod/proxy/log/*.json" = { frequency = "daily"; rotate = 14; compress = true; delaycompress = true; postrotate = "docker kill -s USR1 proxy || true"; };`
+NixOS-Variante: `services.logrotate.settings."/projects/prod/proxy/log/*.json" = { frequency = "daily"; rotate = 14; compress = true; delaycompress = true; copytruncate = true; };`
 
 ### 1.5 Einbindung in `create`/`start`
 
