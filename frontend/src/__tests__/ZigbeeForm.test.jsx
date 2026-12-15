@@ -257,7 +257,7 @@ describe('shutdown announcement on the Switch sheet', () => {
     mockFetch()
     const base = global.fetch
     global.fetch = vi.fn((url, opts) => {
-      if (url === 'api/shutdown-setup/linux') return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['#!/bin/sh'])) })
+      if (url === 'api/shutdown-setup/linux' || url === 'api/shutdown-setup/linux/uninstall') return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['#!/bin/sh'])) })
       if (url === 'api/items/nas/shutdown-test') {
         return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, output: 'desktop: dialog shown (u, wayland); terminals: announced' }) })
       }
@@ -277,6 +277,11 @@ describe('shutdown announcement on the Switch sheet', () => {
     expect(global.fetch).toHaveBeenCalledWith('api/shutdown-setup/linux', expect.objectContaining({ headers: { Authorization: 'Basic t' } }))
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
 
+    await userEvent.click(screen.getByRole('button', { name: 'Download uninstall.sh (Linux)' }))
+    expect(global.fetch).toHaveBeenCalledWith('api/shutdown-setup/linux/uninstall', expect.objectContaining({ headers: { Authorization: 'Basic t' } }))
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(2))
+    expect(screen.getByText(/and zenity, if install.sh installed it/)).toBeInTheDocument()
+
     await userEvent.click(screen.getByRole('button', { name: 'Test announcement' }))
     expect(await screen.findByText(/Test sent: desktop: dialog shown/)).toBeInTheDocument()
 
@@ -295,10 +300,11 @@ describe('shutdown announcement on the Switch sheet', () => {
     expect(onSave.mock.calls[0][0].power_switch).not.toHaveProperty('shutdown_warning')
   })
 
-  it('offers the macOS install.sh', async () => {
+  it('offers the macOS install.sh and uninstall.sh', async () => {
     mockFetch()
     await openSwitch({ ...nas, managementInfo: { ...nasMgmt, os: 'macos' } })
     expect(screen.getByRole('button', { name: 'Download install.sh (macOS)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download uninstall.sh (macOS)' })).toBeInTheDocument()
     expect(screen.getByText(/sshd-keygen-wrapper wants to control System Events/)).toBeInTheDocument()
   })
 })

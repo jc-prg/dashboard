@@ -33,8 +33,18 @@ describe('GET /api/shutdown-setup/:os', () => {
     expect(res.text).toMatch(re)
   })
 
+  it.each([['linux', /zenity/], ['macos', /sshd-keygen-wrapper/]])('serves uninstall.sh for %s', async (os, re) => {
+    const res = await request(api).get(`/api/shutdown-setup/${os}/uninstall`)
+    expect(res.status).toBe(200)
+    expect(res.headers['content-disposition']).toBe('attachment; filename="uninstall.sh"')
+    expect(res.text).toMatch(/^#!\/bin\/sh/)
+    expect(res.text).toMatch(/sudo rm -f "\$RULE"/)
+    expect(res.text).toMatch(re)
+  })
+
   it('rejects other systems', async () => {
     expect((await request(api).get('/api/shutdown-setup/windows')).status).toBe(404)
+    expect((await request(api).get('/api/shutdown-setup/windows/uninstall')).status).toBe(404)
   })
 })
 

@@ -7,21 +7,21 @@ const SELECT = 'text-xs px-2 py-1 rounded border border-gray-300 dark:border-gra
 export const WARNING_MINUTES = [1, 2, 3, 4, 5]
 const DESKTOP = { linux: 'GNOME desktop', macos: 'macOS desktop' }
 
-// Downloads install.sh for the OS (needs the Basic auth header, so no plain link)
-async function downloadSetup(os, token) {
-  const res = await fetch(`api/shutdown-setup/${os}`, { headers: { Authorization: `Basic ${token}` } })
+// Downloads install.sh / uninstall.sh for the OS (needs the Basic auth header, so no plain link)
+async function downloadSetup(os, token, kind = 'install') {
+  const res = await fetch(`api/shutdown-setup/${os}${kind === 'install' ? '' : `/${kind}`}`, { headers: { Authorization: `Basic ${token}` } })
   if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`)
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
   a.href = url
-  a.download = 'install.sh'
+  a.download = `${kind}.sh`
   document.body.appendChild(a)
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-// Switch sheet of an ssh-server: lead time of the announced shutdown, install.sh download and a test.
+// Switch sheet of an ssh-server: lead time of the announced shutdown, install.sh / uninstall.sh download and a test.
 // testItemId: the saved item (null while the item or its SSH management is not saved yet).
 export default function ShutdownAnnouncePanel({ os, user, value, onChange, testItemId, token }) {
   const [busy, setBusy] = useState(null) // 'download' | 'test'
@@ -92,6 +92,9 @@ export default function ShutdownAnnouncePanel({ os, user, value, onChange, testI
       </ol>
       <p className="text-xs text-gray-400 dark:text-gray-500">
         Terminal users cancel with <code className="font-mono">touch /tmp/dashboard-shutdown.cancel</code>.
+        To undo the setup, run <code className="font-mono">sh uninstall.sh</code> on the server: it removes the sudoers
+        rule{os === 'linux' ? ' and zenity, if install.sh installed it' : ''}. Without the rule the server cannot be shut
+        down from the dashboard, so its plug stays on.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -103,6 +106,15 @@ export default function ShutdownAnnouncePanel({ os, user, value, onChange, testI
           onClick={() => run('download', () => downloadSetup(os, token))}
         >
           Download install.sh ({label})
+        </button>
+        <button
+          type="button"
+          id="item-form-switch-uninstall-download-btn"
+          className={SMALL_BUTTON}
+          disabled={busy != null}
+          onClick={() => run('download', () => downloadSetup(os, token, 'uninstall'))}
+        >
+          Download uninstall.sh ({label})
         </button>
         <button
           type="button"

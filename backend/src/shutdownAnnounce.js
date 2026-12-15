@@ -67,13 +67,14 @@ async function runAnnouncement(mgmt, seconds, { test = false } = {}) {
   return { ...r, status: parseStatus(r.stdout) }
 }
 
-// install.sh for the given OS (download on the Switch sheet), null for unknown systems
-function setupScript(os) {
-  if (!SETUP_OS.includes(os)) return null
-  return fs.readFileSync(path.join(DIR, `install-${os}.sh`), 'utf8')
+// install.sh / uninstall.sh for the given OS (download on the Switch sheet), null for unknown ones
+const SETUP_KINDS = ['install', 'uninstall']
+function setupScript(os, kind = 'install') {
+  if (!SETUP_OS.includes(os) || !SETUP_KINDS.includes(kind)) return null
+  return fs.readFileSync(path.join(DIR, `${kind}-${os}.sh`), 'utf8')
 }
 
 module.exports = {
   WARNING_MINUTES, DEFAULT_WARNING_MINUTES, TEST_SECONDS, EXIT_CANCELLED, SCRIPT,
-  supportsAnnouncement, warningMinutes, parseStatus, describeStatus, cancelledBy, runAnnouncement, setupScript,
+  supportsAnnouncement, warningMinutes, parseStatus, describeStatus, cancelledBy, runAnnouncement, setupScript, SETUP_KINDS,
 }

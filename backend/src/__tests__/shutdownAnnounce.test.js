@@ -30,6 +30,9 @@ describe('helpers', () => {
     expect(setupScript('linux')).toMatch(/sudoers/)
     expect(setupScript('macos')).toMatch(/System Events/)
     expect(setupScript('../etc/passwd')).toBeNull()
+    expect(setupScript('linux', 'uninstall')).toMatch(/dashboard-installed: zenity/)
+    expect(setupScript('macos', 'uninstall')).toMatch(/dashboard-created/)
+    expect(setupScript('linux', '../announce')).toBeNull()
   })
 })
 

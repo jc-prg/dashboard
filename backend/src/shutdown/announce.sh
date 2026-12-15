@@ -121,9 +121,24 @@ linux_gui_env() {
   return 0
 }
 
+# Clock time (HH:MM:SS) in $1 seconds; empty if date cannot tell (GNU date -d, BSD/macOS date -r)
+clock_in() {
+  t=$(( $(now) + $1 ))
+  if [ "$OS" = Darwin ]; then date -r "$t" +%H:%M:%S 2>/dev/null
+  else date -d "@$t" +%H:%M:%S 2>/dev/null
+  fi
+}
+
+# $1 seconds; $2 = clock time of the shutdown (HH:MM:SS), shown instead of the duration
 dialog_text() {
   if [ "$TEST" = 1 ]; then
-    echo "TEST of the shutdown announcement - this computer will NOT be shut down. In a real shutdown it would be switched off by the dashboard in $(minutes_text "$1")."
+    if [ -n "${2:-}" ]; then
+      echo "TEST of the shutdown announcement - this computer will NOT be shut down. In a real shutdown it would be switched off by the dashboard at $2."
+    else
+      echo "TEST of the shutdown announcement - this computer will NOT be shut down. In a real shutdown it would be switched off by the dashboard in $(minutes_text "$1")."
+    fi
+  elif [ -n "${2:-}" ]; then
+    echo "This computer will be shut down at $2 and then switched off by the dashboard. Save your work or cancel the shutdown."
   else
     echo "This computer will be shut down in $(minutes_text "$1") and then switched off by the dashboard. Save your work or cancel the shutdown."
   fi
@@ -133,7 +148,8 @@ start_dialog() {
   DLG_OUT=$(mktemp) DLG_ERR=$(mktemp) DLG_RC=$(mktemp)
   rm -f "$DLG_RC"
   DLG_START=$(now)
-  text=$(dialog_text "$1")
+  # the dialogs cannot update their text, so they name the clock time of the shutdown
+  at=$(clock_in "$1")
   if [ "$OS" = Darwin ]; then
     console_user=$(stat -f %Su /dev/console 2>/dev/null)
     if [ -z "$console_user" ] || [ "$console_user" = root ] || [ "$console_user" = loginwindow ]; then
@@ -149,13 +165,13 @@ start_dialog() {
       -e 'display dialog (item 1 of argv) with title "Dashboard" buttons {"Cancel shutdown", "Shut down now"} default button "Cancel shutdown" with icon caution giving up after (item 2 of argv as integer)' \
       -e 'end tell' \
       -e 'end run' \
-      "$text" "$1"
+      "$(dialog_text "$1" "$at")" "$1"
     say "gui: dialog shown ($console_user)"
     return 0
   fi
   linux_gui_env || return 1
   if ! command -v zenity >/dev/null 2>&1; then say "gui: zenity not installed, terminals only"; return 1; fi
-  run_dialog zenity --question --title="Dashboard" --text="$text" --switch \
+  run_dialog zenity --question --title="Dashboard" --text="$(dialog_text "$1" "$at")" --switch \
     --extra-button="Cancel shutdown" --extra-button="Shut down now" \
     --timeout="$1"
   say "gui: dialog shown ($(id -un), $( [ -n "${WAYLAND_DISPLAY:-}" ] && echo wayland || echo x11 ))"
